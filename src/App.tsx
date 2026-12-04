@@ -1,0 +1,475 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  LayoutGrid,
+  Laptop,
+  ShieldCheck,
+  AlertTriangle,
+  Zap,
+  Network,
+  MessageSquareText,
+  RefreshCw,
+} from 'lucide-react';
+import { clientOpsApi } from './services/apiClient';
+import type {
+  AuditEvent,
+  AutomationExecutionLog,
+  AutomationPlaybook,
+  EndpointAsset,
+  EstateSummary,
+  HybridClusterNode,
+  IncidentRecord,
+  IntegrationAdapter,
+  OsFamily,
+  PatchItem,
+  RoleDefinition,
+  UserRoleId,
+} from './types/clientops';
+import { ControlPlaneView } from './components/ControlPlaneView';
+import { EndpointsView } from './components/EndpointsView';
+import { CompliancePatchesView } from './components/CompliancePatchesView';
+import { IncidentsView } from './components/IncidentsView';
+import { AutomationView } from './components/AutomationView';
+import { GovernanceView } from './components/GovernanceView';
+import { AiAssistantDrawer } from './components/AiAssistantDrawer';
+
+type NavTab =
+  | 'control-plane'
+  | 'endpoints'
+  | 'compliance'
+  | 'incidents'
+  | 'automation'
+  | 'governance';
+
+const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'control-plane', label: 'Control Plane', icon: LayoutGrid },
+  { id: 'endpoints', label: 'Endpoints', icon: Laptop },
+  { id: 'compliance', label: 'Patches & Security', icon: ShieldCheck },
+  { id: 'incidents', label: 'Incidents', icon: AlertTriangle },
+  { id: 'automation', label: 'Automation', icon: Zap },
+  { id: 'governance', label: 'Hybrid HA & IAM', icon: Network },
+];
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<NavTab>('control-plane');
+  const [activeRoleId, setActiveRoleId] = useState<UserRoleId>('sys_admin');
+  const [loading, setLoading] = useState(true);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [bannerNotice, setBannerNotice] = useState<string | null>(null);
+
+  const [estate, setEstate] = useState<EstateSummary | null>(null);
+  const [adapters, setAdapters] = useState<IntegrationAdapter[]>([]);
+  const [devices, setDevices] = useState<EndpointAsset[]>([]);
+  const [patches, setPatches] = useState<PatchItem[]>([]);
+  const [incidents, setIncidents] = useState<IncidentRecord[]>([]);
+  const [playbooks, setPlaybooks] = useState<AutomationPlaybook[]>([]);
+  const [executionLogs, setExecutionLogs] = useState<AutomationExecutionLog[]>([]);
+  const [roles, setRoles] = useState<RoleDefinition[]>([]);
+  const [clusterNodes, setClusterNodes] = useState<HybridClusterNode[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditEvent[]>([]);
+
+  const [deviceOsFilter, setDeviceOsFilter] = useState<string>('All');
+  const [deviceTagFilter, setDeviceTagFilter] = useState<string>('All');
+
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiInitialPrompt, setAiInitialPrompt] = useState('');
+  const [aiIncidentId, setAiIncidentId] = useState<string | undefined>(undefined);
+
+  const loadAll = useCallback(async (role: UserRoleId) => {
+    setBannerError(null);
+    try {
+      const [
+        estateData,
+        adapterData,
+        deviceData,
+        patchData,
+        incidentData,
+        automationData,
+        governanceData,
+      ] = await Promise.all([
+        clientOpsApi.getEstateSummary(role),
+        clientOpsApi.getAdapters(role),
+        clientOpsApi.getDevices(role),
+        clientOpsApi.getPatches(role),
+        clientOpsApi.getIncidents(role),
+        clientOpsApi.getAutomation(role),
+        clientOpsApi.getGovernance(role),
+      ]);
+
+      setEstate(estateData);
+      setAdapters(adapterData);
+      setDevices(deviceData);
+      setPatches(patchData);
+      setIncidents(incidentData);
+      setPlaybooks(automationData.playbooks);
+      setExecutionLogs(automationData.logs);
+      setRoles(governanceData.roles);
+      setClusterNodes(governanceData.clusterNodes);
+      setAuditLogs(governanceData.auditLogs);
+    } catch (err: any) {
+      setBannerError(err?.message || 'Failed to load ClientOps telemetry.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll(activeRoleId);
+  }, [activeRoleId, loadAll]);
+
+  const showToast = (msg: string) => {
+    setBannerNotice(msg);
+    setTimeout(() => setBannerNotice(null), 4000);
+  };
+
+  const handleSyncAdapter = async (id: string) => {
+    setBannerError(null);
+    try {
+      const updated = await clientOpsApi.syncAdapter(activeRoleId, id);
+      setAdapters((prev) => prev.map((a) => (a.id === id ? updated : a)));
+      const gov = await clientOpsApi.getGovernance(activeRoleId);
+      setAuditLogs(gov.auditLogs);
+      showToast(`${updated.name} adapter telemetry synced (${updated.latencyMs}ms).`);
+    } catch (err: any) {
+      setBannerError(err?.message || 'Adapter sync denied.');
+    }
+  };
+
+  const handleApprovePatch = async (id: string) => {
+    setBannerError(null);
+    try {
+      const updated = await clientOpsApi.approvePatch(activeRoleId, id);
+      setPatches((prev) => prev.map((p) => (p.id === id ? updated : p)));
+      const gov = await clientOpsApi.getGovernance(activeRoleId);
+      setAuditLogs(gov.auditLogs);
+      showToast(`Maintenance window scheduled for ${updated.cveOrKb}.`);
+    } catch (err: any) {
+      setBannerError(err?.message || 'Patch approval denied.');
+    }
+  };
+
+  const handleExportEvidence = async () => {
+    setBannerError(null);
+    try {
+      const bundle = await clientOpsApi.exportAuditBundle(activeRoleId);
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `clientops-audit-evidence-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      const gov = await clientOpsApi.getGovernance(activeRoleId);
+      setAuditLogs(gov.auditLogs);
+      showToast('Audit evidence bundle exported.');
+    } catch (err: any) {
+      setBannerError(err?.message || 'Export denied for active role.');
+    }
+  };
+
+  const handleCreateIncident = async (body: {
+    title: string;
+    description: string;
+    severity: string;
+    osFamily: string;
+  }) => {
+    setBannerError(null);
+    try {
+      const created = await clientOpsApi.createIncident(activeRoleId, body);
+      setIncidents((prev) => [created, ...prev]);
+      const gov = await clientOpsApi.getGovernance(activeRoleId);
+      setAuditLogs(gov.auditLogs);
+      showToast(`Incident ${created.id} created.`);
+    } catch (err: any) {
+      setBannerError(err?.message || 'Unable to create incident.');
+    }
+  };
+
+  const handleUpdateIncidentStatus = async (id: string, status: IncidentRecord['status']) => {
+    setBannerError(null);
+    try {
+      const updated = await clientOpsApi.updateIncidentStatus(activeRoleId, id, status);
+      setIncidents((prev) => prev.map((inc) => (inc.id === id ? updated : inc)));
+      const gov = await clientOpsApi.getGovernance(activeRoleId);
+      setAuditLogs(gov.auditLogs);
+      showToast(`Incident ${id} transitioned to ${status}.`);
+    } catch (err: any) {
+      setBannerError(err?.message || 'Status transition denied.');
+    }
+  };
+
+  const handleExecutePlaybook = async (id: string) => {
+    setBannerError(null);
+    try {
+      const res = await clientOpsApi.executePlaybook(activeRoleId, id);
+      setPlaybooks((prev) => prev.map((p) => (p.id === id ? res.playbook : p)));
+      setExecutionLogs((prev) => [res.logEntry, ...prev]);
+      const gov = await clientOpsApi.getGovernance(activeRoleId);
+      setAuditLogs(gov.auditLogs);
+      showToast(`Executed ${res.playbook.name}.`);
+    } catch (err: any) {
+      setBannerError(err?.message || 'Playbook execution blocked by RBAC.');
+    }
+  };
+
+  const currentTabTitle = NAV_ITEMS.find((n) => n.id === activeTab)?.label ?? 'Control Plane';
+  const openIncidentCount = incidents.filter((i) => i.status !== 'Resolved').length;
+
+  return (
+    <div className="min-h-screen ops-dot-canvas text-slate-100 flex">
+      {/* Slim Vertical Left Navigation Rail matching reference screenshot */}
+      <aside className="w-16 shrink-0 bg-[#0b0f17] border-r border-white/[0.06] flex flex-col items-center py-4 justify-between sticky top-0 h-screen z-30">
+        <div className="flex flex-col items-center gap-6">
+          {/* 3x3 Matrix Brand Mark */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('control-plane')}
+            title="ClientOps AI Pro — Control Plane"
+            className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center hover:border-emerald-400/60 transition-colors"
+          >
+            <span className="grid grid-cols-3 gap-0.5" aria-hidden="true">
+              {Array.from({ length: 9 }).map((_, idx) => (
+                <span
+                  key={idx}
+                  className={`w-1.5 h-1.5 rounded-[1px] ${
+                    idx % 2 === 0 ? 'bg-emerald-400' : 'bg-cyan-400/75'
+                  }`}
+                />
+              ))}
+            </span>
+          </button>
+
+          {/* Primary Rail Icons */}
+          <nav aria-label="Primary sections" className="flex flex-col items-center gap-2">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  aria-label={item.label}
+                  onClick={() => {
+                    if (item.id === 'endpoints') {
+                      setDeviceOsFilter('All');
+                      setDeviceTagFilter('All');
+                    }
+                    setActiveTab(item.id);
+                  }}
+                  className={`relative w-10 h-10 rounded-lg flex items-center justify-center transition-colors ${
+                    isActive
+                      ? 'bg-white/[0.08] text-cyan-300 border border-white/[0.12]'
+                      : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <Icon className="w-[18px] h-[18px]" />
+                  {item.id === 'incidents' && openIncidentCount > 0 && (
+                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <button
+          type="button"
+          title="Refresh Telemetry"
+          aria-label="Refresh Telemetry"
+          onClick={() => loadAll(activeRoleId)}
+          className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-400 hover:text-cyan-300 hover:bg-white/[0.04] transition-colors"
+        >
+          <RefreshCw className="w-4 h-4" />
+        </button>
+      </aside>
+
+      {/* Main Content Viewport */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Bar Contract: 3 zones */}
+        <header className="h-14 px-6 border-b border-white/[0.06] bg-[#0a0e15]/85 backdrop-blur-md sticky top-0 z-20 flex items-center justify-between gap-8">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
+              ClientOps AI Pro
+            </span>
+            <span className="text-slate-600 hidden sm:inline" aria-hidden="true">/</span>
+            <span className="text-xs text-slate-300 hidden sm:inline truncate">
+              {currentTabTitle}
+            </span>
+          </div>
+
+          <nav className="hidden xl:flex items-center gap-6 text-xs font-medium text-slate-400">
+            {NAV_ITEMS.slice(0, 5).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`whitespace-nowrap shrink-0 transition-colors pb-0.5 ${
+                  activeTab === item.id
+                    ? 'text-white border-b border-cyan-400'
+                    : 'hover:text-slate-200'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <select
+              aria-label="Active RBAC Persona"
+              value={activeRoleId}
+              onChange={(e) => setActiveRoleId(e.target.value as UserRoleId)}
+              className="bg-slate-900 border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-400"
+            >
+              {roles.length > 0 ? (
+                roles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))
+              ) : (
+                <option value="sys_admin">System Administrator</option>
+              )}
+            </select>
+          </div>
+        </header>
+
+        {/* Workspace Banners */}
+        {(bannerError || bannerNotice) && (
+          <div className="px-6 pt-4">
+            {bannerError && (
+              <div className="rounded-lg bg-rose-500/10 border border-rose-500/30 px-4 py-2.5 text-xs text-rose-200 flex items-center justify-between">
+                <span>{bannerError}</span>
+                <button
+                  type="button"
+                  onClick={() => setBannerError(null)}
+                  className="text-rose-300 hover:text-white ml-4"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+            {bannerNotice && (
+              <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-4 py-2.5 text-xs text-emerald-200">
+                {bannerNotice}
+              </div>
+            )}
+          </div>
+        )}
+
+        <main className="flex-1 p-6 max-w-[1600px] w-full mx-auto">
+          {loading || !estate ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div key={idx} className="ops-card rounded-xl h-60 animate-pulse p-5" />
+              ))}
+            </div>
+          ) : (
+            <>
+              {activeTab === 'control-plane' && (
+                <ControlPlaneView
+                  estate={estate}
+                  adapters={adapters}
+                  onSyncAdapter={handleSyncAdapter}
+                  onNavigateToDevicesByTag={(tag) => {
+                    setDeviceOsFilter('All');
+                    setDeviceTagFilter(tag);
+                    setActiveTab('endpoints');
+                  }}
+                  onNavigateToDevicesByOs={(os: OsFamily) => {
+                    setDeviceTagFilter('All');
+                    setDeviceOsFilter(os);
+                    setActiveTab('endpoints');
+                  }}
+                  onNavigateToAutomation={() => setActiveTab('automation')}
+                />
+              )}
+
+              {activeTab === 'endpoints' && (
+                <EndpointsView
+                  key={`${deviceOsFilter}-${deviceTagFilter}`}
+                  devices={devices}
+                  initialOsFilter={deviceOsFilter}
+                  initialTagFilter={deviceTagFilter}
+                  onAskAiAboutDevice={(dev) => {
+                    setAiIncidentId(undefined);
+                    setAiInitialPrompt(
+                      `Inspect endpoint ${dev.hostname} (${dev.osVersion}) with predictive risk score ${dev.predictiveRiskScore}/100 and recommend safe remediation.`
+                    );
+                    setAiOpen(true);
+                  }}
+                />
+              )}
+
+              {activeTab === 'compliance' && (
+                <CompliancePatchesView
+                  estate={estate}
+                  patches={patches}
+                  onApprovePatch={handleApprovePatch}
+                  onExportEvidence={handleExportEvidence}
+                />
+              )}
+
+              {activeTab === 'incidents' && (
+                <IncidentsView
+                  incidents={incidents}
+                  onCreateIncident={handleCreateIncident}
+                  onUpdateStatus={handleUpdateIncidentStatus}
+                  onAnalyzeIncident={(inc) => {
+                    setAiIncidentId(inc.id);
+                    setAiInitialPrompt(
+                      `Analyze incident ${inc.id}: "${inc.title}". Provide root-cause hypotheses, repeated pattern insights, and human-approved remediation steps.`
+                    );
+                    setAiOpen(true);
+                  }}
+                />
+              )}
+
+              {activeTab === 'automation' && (
+                <AutomationView
+                  playbooks={playbooks}
+                  logs={executionLogs}
+                  onExecutePlaybook={handleExecutePlaybook}
+                />
+              )}
+
+              {activeTab === 'governance' && (
+                <GovernanceView
+                  roles={roles}
+                  activeRoleId={activeRoleId}
+                  onChangeRole={setActiveRoleId}
+                  clusterNodes={clusterNodes}
+                  auditLogs={auditLogs}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Floating Emerald AI Operations Assistant Button (matching screenshot bottom-right button) */}
+      <button
+        type="button"
+        onClick={() => {
+          setAiIncidentId(undefined);
+          setAiInitialPrompt('');
+          setAiOpen(true);
+        }}
+        title="Open AI Operations Assistant"
+        aria-label="Open AI Operations Assistant"
+        className="fixed bottom-6 right-6 z-40 w-12 h-12 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-950/50 flex items-center justify-center transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+      >
+        <MessageSquareText className="w-5 h-5" />
+      </button>
+
+      <AiAssistantDrawer
+        isOpen={aiOpen}
+        onClose={() => setAiOpen(false)}
+        initialPrompt={aiInitialPrompt}
+        initialIncidentId={aiIncidentId}
+        onAnalyze={(q, incId) => clientOpsApi.analyzeWithAi(activeRoleId, q, incId)}
+        onJumpToPlaybook={() => setActiveTab('automation')}
+      />
+    </div>
+  );
+}
