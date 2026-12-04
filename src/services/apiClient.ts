@@ -12,10 +12,10 @@ import type {
   IntegrationAdapter,
   PatchItem,
   RoleDefinition,
+  UserAccountSummary,
   UserRoleId,
 } from '../types/clientops';
 
-// In-memory Bearer token only (never persisted to localStorage/sessionStorage)
 let inMemoryBearerToken: string | null = null;
 
 export function setInMemoryToken(token: string | null): void {
@@ -59,10 +59,10 @@ export const clientOpsApi = {
   getAuthStatus: () =>
     requestJson<AuthBootstrapStatus>('/api/v1/auth/status', {}, false),
 
-  bootstrapPasscode: async (body: {
-    passcode: string;
+  bootstrapAdmin: async (body: {
+    provisioningSecret: string;
     email: string;
-    roleId: UserRoleId;
+    password: string;
     tenantId: string;
   }) => {
     const res = await requestJson<{ token: string; user: AuthSessionUser }>(
@@ -74,12 +74,7 @@ export const clientOpsApi = {
     return res.user;
   },
 
-  login: async (body: {
-    passcode: string;
-    email: string;
-    roleId: UserRoleId;
-    tenantId: string;
-  }) => {
+  login: async (body: { email: string; password: string }) => {
     const res = await requestJson<{ token: string; user: AuthSessionUser }>(
       '/api/v1/auth/login',
       { method: 'POST', body: JSON.stringify(body) },
@@ -161,7 +156,19 @@ export const clientOpsApi = {
       roles: RoleDefinition[];
       clusterNodes: HybridClusterNode[];
       auditLogs: AuditEvent[];
+      users: UserAccountSummary[];
     }>('/api/v1/iam/governance'),
+
+  createTenantUser: (body: {
+    email: string;
+    password: string;
+    roleId: UserRoleId;
+    displayName?: string;
+  }) =>
+    requestJson<UserAccountSummary>('/api/v1/iam/users', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   exportAuditBundle: () => requestJson<Record<string, unknown>>('/api/v1/reports/export'),
 

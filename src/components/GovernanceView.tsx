@@ -1,10 +1,12 @@
-import React from 'react';
-import { Cloud, Lock, ShieldCheck, Layers, LogOut } from 'lucide-react';
+import React, { useState } from 'react';
+import { Cloud, Lock, ShieldCheck, Layers, LogOut, UserPlus } from 'lucide-react';
 import type {
   AuditEvent,
   AuthSessionUser,
   HybridClusterNode,
   RoleDefinition,
+  UserAccountSummary,
+  UserRoleId,
 } from '../types/clientops';
 
 interface GovernanceViewProps {
@@ -13,6 +15,13 @@ interface GovernanceViewProps {
   onSignOut: () => Promise<void>;
   clusterNodes: HybridClusterNode[];
   auditLogs: AuditEvent[];
+  users: UserAccountSummary[];
+  onCreateUser: (body: {
+    email: string;
+    password: string;
+    roleId: UserRoleId;
+    displayName?: string;
+  }) => Promise<void>;
 }
 
 export const GovernanceView: React.FC<GovernanceViewProps> = ({
@@ -21,22 +30,46 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
   onSignOut,
   clusterNodes,
   auditLogs,
+  users,
+  onCreateUser,
 }) => {
+  const [newEmail, setNewEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newRoleId, setNewRoleId] = useState<UserRoleId>('auditor');
+  const [creatingUser, setCreatingUser] = useState(false);
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newEmail.trim() || newPassword.length < 8) return;
+    setCreatingUser(true);
+    try {
+      await onCreateUser({
+        email: newEmail.trim(),
+        password: newPassword,
+        roleId: newRoleId,
+      });
+      setNewEmail('');
+      setNewPassword('');
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Architecture & Hybrid HA Topology */}
+      {/* Tenant-Scoped Hybrid HA Topology */}
       <div className="ops-card rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-sm font-semibold text-white flex items-center gap-2">
               <Layers className="w-4 h-4 text-cyan-400" />
-              Hybrid Cloud High-Availability & Decoupled Microservice Topology · DEMO
+              Tenant Hybrid HA Allocation ({sessionUser.tenantName}) · DEMO
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Product Core isolated from Platform Integration Adapters via versioned /api/v1 contracts and strict tenant scoping.
+              Cluster node telemetry filtered strictly to {sessionUser.tenantId} — cross-tenant infrastructure is hidden.
             </p>
           </div>
-          <span className="text-xs font-mono text-slate-300">R0 Stabilized Prototype</span>
+          <span className="text-xs font-mono text-slate-300">R0.1 Security Corrected</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -81,10 +114,10 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
           <div>
             <h2 className="text-sm font-semibold text-white flex items-center gap-2">
               <Lock className="w-4 h-4 text-cyan-400" />
-              Server-Verified Identity & Tenant-Scoped RBAC
+              Account-Bound Identity & Tenant-Scoped RBAC
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Authenticated via server-signed Bearer token ({sessionUser.authMode}) · Client role headers are rejected.
+              Authenticated via server-signed Bearer token ({sessionUser.authMode}) · Role & tenant bound in server registry.
             </p>
           </div>
           <button
@@ -93,7 +126,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
             className="px-3.5 py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-white/[0.08] text-slate-100 rounded-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
             <LogOut className="w-3.5 h-3.5 text-cyan-400" />
-            Switch Persona / Tenant (Re-Auth)
+            Sign Out
           </button>
         </div>
 
@@ -111,7 +144,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
             </div>
           </div>
           <div>
-            <span className="text-slate-400">Verified Role</span>
+            <span className="text-slate-400">Server-Assigned Role</span>
             <div className="mt-0.5 font-mono text-emerald-400">
               {sessionUser.roleName}
             </div>
@@ -133,7 +166,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-white">{r.name}</span>
                   {isSelected && (
-                    <span className="text-[11px] font-mono text-cyan-300">Current Session</span>
+                    <span className="text-[11px] font-mono text-cyan-300">Current Account</span>
                   )}
                 </div>
                 <p className="mt-1 text-xs text-slate-400">{r.scope}</p>
@@ -145,6 +178,85 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
           })}
         </div>
       </div>
+
+      {/* System Admin Only: Tenant User Provisioning */}
+      {sessionUser.roleId === 'sys_admin' && (
+        <div className="ops-card rounded-xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-cyan-400" />
+                Tenant Operator Provisioning ({sessionUser.tenantName})
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Assign explicit RBAC roles to operators within your tenant. Operators cannot self-assign roles at login.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-slate-400">{users.length} tenant accounts</span>
+          </div>
+
+          <form onSubmit={handleCreateUser} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+            <div className="space-y-1">
+              <label className="text-[11px] text-slate-400">Operator Email</label>
+              <input
+                type="email"
+                required
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="auditor@enterprise.example"
+                className="w-full bg-slate-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-slate-400">Initial Password (min 8 chars)</label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Strong temporary password"
+                className="w-full bg-slate-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-slate-400">Assigned RBAC Role</label>
+              <select
+                value={newRoleId}
+                onChange={(e) => setNewRoleId(e.target.value as UserRoleId)}
+                className="w-full bg-slate-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white"
+              >
+                {roles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={creatingUser}
+              className="py-2 px-4 text-xs font-medium bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-lg transition-colors whitespace-nowrap"
+            >
+              {creatingUser ? 'Provisioning...' : 'Provision Operator'}
+            </button>
+          </form>
+
+          {users.length > 0 && (
+            <div className="border-t border-white/[0.06] pt-3 divide-y divide-white/[0.05] text-xs">
+              {users.map((u) => (
+                <div key={u.userId} className="py-2 flex items-center justify-between">
+                  <div>
+                    <span className="font-mono text-white">{u.email}</span>
+                    <span className="text-slate-500 ml-2 font-mono">{u.userId}</span>
+                  </div>
+                  <span className="font-mono text-cyan-300">{u.roleId}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Tenant-Scoped Audit Trail */}
       <div className="ops-card rounded-xl overflow-hidden">

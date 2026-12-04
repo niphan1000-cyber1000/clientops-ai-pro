@@ -27,15 +27,25 @@ export interface AuthSessionUser {
   roleName: string;
   tenantId: string;
   tenantName: string;
-  authMode: 'Passcode Session (R0)' | 'Env Passcode Session (R0)';
+  authMode: 'Account Session (R0.1)';
   expiresAt: string;
 }
 
 export interface AuthBootstrapStatus {
-  passcodeConfigured: boolean;
-  requiresFirstRunSetup: boolean;
+  hasProvisionedUsers: boolean;
+  requiresProvisioning: boolean;
+  bootstrapEnabled: boolean;
   tenants: TenantDefinition[];
-  availableRoles: Array<{ id: UserRoleId; name: string; scope: string }>;
+}
+
+export interface UserAccountSummary {
+  userId: string;
+  email: string;
+  displayName: string;
+  roleId: UserRoleId;
+  tenantId: string;
+  active: boolean;
+  createdAt: string;
 }
 
 export interface RoleDefinition {
@@ -236,6 +246,7 @@ export interface AutomationExecutionLog {
 
 export interface HybridClusterNode {
   id: string;
+  tenantId: string;
   serviceName: string;
   region: string;
   cloudProvider: 'AWS' | 'Azure' | 'GCP' | 'On-Prem Edge';

@@ -2,6 +2,8 @@ import dotenv from 'dotenv';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { validateRuntimeSecrets } from './server/core/auth.ts';
+import { userRegistry } from './server/core/users.ts';
 import { apiV1Router } from './server/routes/apiV1.ts';
 
 dotenv.config();
@@ -10,6 +12,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export function createApiApp() {
+  validateRuntimeSecrets();
+  userRegistry.provisionFromEnv();
+
   const app = express();
 
   const trustedProxyHops = Number(process.env.TRUSTED_PROXY_HOPS || 0);
@@ -23,7 +28,7 @@ export function createApiApp() {
     res.json({
       service: 'clientops-ai-pro-core',
       status: 'healthy',
-      releaseStage: 'R0-prototype-stabilized',
+      releaseStage: 'R0.1-security-corrected',
       apiVersion: 'v1',
       timestamp: new Date().toISOString(),
     });
@@ -53,7 +58,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ClientOps AI Pro (R0) running at http://0.0.0.0:${PORT}`);
+    console.log(`ClientOps AI Pro (R0.1) running at http://0.0.0.0:${PORT}`);
   });
 }
 

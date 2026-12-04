@@ -1,13 +1,11 @@
 import crypto from 'crypto';
 import express from 'express';
 import {
-  claimInitialPasscode,
   createRequireAuthMiddleware,
-  hasConfiguredPasscode,
-  isEnvPasscodeConfigured,
+  isBootstrapAvailable,
   revokeSessionToken,
   signSessionToken,
-  verifyWorkspacePasscode,
+  verifyProvisioningSecret,
 } from '../core/auth.ts';
 import {
   createRateLimiter,
@@ -15,6 +13,7 @@ import {
   sanitizeProviderError,
 } from '../core/middleware.ts';
 import { clientOpsStore } from '../core/store.ts';
+import { userRegistry } from '../core/users.ts';
 import { analyzeOperationalContext } from '../services/geminiOps.ts';
 import type { IncidentRecord, OsFamily, UserRoleId } from '../../src/types/clientops.ts';
 
@@ -39,68 +38,89 @@ function validateEmail(raw: unknown): string | null {
   return trimmed;
 }
 
-// Public Authentication & First-Run Setup Endpoints
+// Public Authentication & Provisioning Status Endpoints
 apiV1Router.get('/auth/status', authRateLimiter, (_req, res) => {
+  const hasUsers = userRegistry.hasAnyUsers();
   res.json({
     apiVersion: 'v1',
     data: {
-      passcodeConfigured: hasConfiguredPasscode(),
-      requiresFirstRunSetup: !hasConfiguredPasscode(),
+      hasProvisionedUsers: hasUsers,
+      requiresProvisioning: !hasUsers,
+      bootstrapEnabled: !hasUsers && isBootstrapAvailable(),
       tenants: clientOpsStore.tenants,
-      availableRoles: clientOpsStore.roles.map((r) => ({
-        id: r.id,
-        name: r.name,
-        scope: r.scope,
-      })),
     },
   });
 });
 
+// P0-02 Fix: Bootstrap is permanently locked after initial provisioning AND requires CLIENTOPS_PROVISIONING_SECRET
 apiV1Router.post('/auth/bootstrap', authRateLimiter, (req, res) => {
-  if (hasConfiguredPasscode()) {
+  if (userRegistry.hasAnyUsers()) {
     res.status(409).json({
-      error: 'Workspace passcode is already configured. Please sign in normally.',
+      error: 'Initial provisioning is already complete and bootstrap is locked.',
     });
     return;
   }
 
-  const { passcode, email, roleId, tenantId } = req.body ?? {};
-  if (typeof passcode !== 'string' || passcode.trim().length < 6 || passcode.length > 128) {
-    res.status(400).json({ error: 'Workspace passcode must be 6 to 128 characters.' });
+  if (!isBootstrapAvailable()) {
+    res.status(403).json({
+      error:
+        'Web bootstrap is disabled because CLIENTOPS_PROVISIONING_SECRET is not configured on the server.',
+    });
     return;
   }
 
-  const validEmail = validateEmail(email) ?? 'engineer@clientops.local';
-  const resolvedRole: UserRoleId = VALID_ROLES.includes(roleId) ? roleId : 'sys_admin';
-  const tenant = clientOpsStore.getTenant(typeof tenantId === 'string' ? tenantId : '');
+  const { provisioningSecret, email, password, tenantId } = req.body ?? {};
+  if (!verifyProvisioningSecret(provisioningSecret)) {
+    res.status(403).json({
+      error: 'Invalid or missing provisioning secret.',
+    });
+    return;
+  }
+
+  const validEmail = validateEmail(email);
+  if (!validEmail) {
+    res.status(400).json({ error: 'A valid administrator email is required.' });
+    return;
+  }
+
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    res.status(400).json({ error: 'Password must be 8 to 128 characters.' });
+    return;
+  }
+
+  const resolvedTenantId =
+    typeof tenantId === 'string' && tenantId.trim()
+      ? tenantId.trim()
+      : 'tenant-acme-global';
+  const tenant = clientOpsStore.getTenant(resolvedTenantId);
   if (!tenant) {
     res.status(400).json({ error: 'Invalid tenant selection.' });
     return;
   }
 
-  const claimed = claimInitialPasscode(passcode.trim());
-  if (!claimed) {
-    res.status(409).json({ error: 'Workspace passcode already claimed.' });
-    return;
-  }
-
-  const userId = `usr-${crypto.randomUUID().slice(0, 8)}`;
-  const roleDef = clientOpsStore.getRole(resolvedRole);
-  const { token, claims } = signSessionToken({
-    sub: userId,
+  const createdAdmin = userRegistry.createUser({
     email: validEmail,
-    displayName: validEmail.split('@')[0],
-    roleId: resolvedRole,
+    password,
+    roleId: 'sys_admin',
     tenantId: tenant.id,
-    authMode: 'Passcode Session (R0)',
+  });
+
+  const roleDef = clientOpsStore.getRole(createdAdmin.roleId);
+  const { token, claims } = signSessionToken({
+    sub: createdAdmin.userId,
+    email: createdAdmin.email,
+    displayName: createdAdmin.displayName,
+    roleId: createdAdmin.roleId,
+    tenantId: createdAdmin.tenantId,
+    authMode: 'Account Session (R0.1)',
   });
 
   clientOpsStore.addAuditEvent({
     tenantId: tenant.id,
-    actor: validEmail,
-    actorUserId: userId,
+    actor: createdAdmin.email,
+    actorUserId: createdAdmin.userId,
     role: roleDef.name,
-    action: 'Claimed R0 Workspace Passcode & Signed In',
+    action: 'Completed Secret-Verified Initial Admin Provisioning',
     targetResource: tenant.name,
     outcome: 'Verified',
     sourceIp: getTrustedClientIp(req),
@@ -125,54 +145,51 @@ apiV1Router.post('/auth/bootstrap', authRateLimiter, (req, res) => {
   });
 });
 
+// P0-01 Fix: Login accepts ONLY email & password. Role & Tenant are strictly bound from TrustedUserRegistry.
 apiV1Router.post('/auth/login', authRateLimiter, (req, res) => {
-  if (!hasConfiguredPasscode()) {
+  const body = req.body ?? {};
+  if (body.roleId !== undefined || body.tenantId !== undefined) {
     res.status(400).json({
-      error: 'Workspace passcode not claimed yet. Complete first-run setup first.',
+      error:
+        'Client-supplied roleId or tenantId fields are rejected. Permissions are derived from your server account.',
     });
     return;
   }
 
-  const { passcode, email, roleId, tenantId } = req.body ?? {};
-  if (typeof passcode !== 'string' || !verifyWorkspacePasscode(passcode.trim())) {
-    res.status(401).json({ error: 'Invalid workspace passcode.' });
+  const validEmail = validateEmail(body.email);
+  if (!validEmail || typeof body.password !== 'string' || body.password.length === 0) {
+    res.status(400).json({ error: 'Email and password are required.' });
     return;
   }
 
-  const validEmail = validateEmail(email);
-  if (!validEmail) {
-    res.status(400).json({ error: 'A valid operator email is required.' });
+  const account = userRegistry.authenticate(validEmail, body.password);
+  if (!account) {
+    res.status(401).json({ error: 'Invalid email or password.' });
     return;
   }
 
-  const resolvedRole: UserRoleId = VALID_ROLES.includes(roleId) ? roleId : 'it_support';
-  const tenant = clientOpsStore.getTenant(typeof tenantId === 'string' ? tenantId : '');
+  const tenant = clientOpsStore.getTenant(account.tenantId);
   if (!tenant) {
-    res.status(400).json({ error: 'Invalid tenant selection.' });
+    res.status(403).json({ error: 'Account tenant binding is invalid.' });
     return;
   }
 
-  const userId = `usr-${crypto.createHash('sha256').update(validEmail).digest('hex').slice(0, 8)}`;
-  const roleDef = clientOpsStore.getRole(resolvedRole);
-  const authMode = isEnvPasscodeConfigured()
-    ? ('Env Passcode Session (R0)' as const)
-    : ('Passcode Session (R0)' as const);
-
+  const roleDef = clientOpsStore.getRole(account.roleId);
   const { token, claims } = signSessionToken({
-    sub: userId,
-    email: validEmail,
-    displayName: validEmail.split('@')[0],
-    roleId: resolvedRole,
-    tenantId: tenant.id,
-    authMode,
+    sub: account.userId,
+    email: account.email,
+    displayName: account.displayName,
+    roleId: account.roleId,
+    tenantId: account.tenantId,
+    authMode: 'Account Session (R0.1)',
   });
 
   clientOpsStore.addAuditEvent({
-    tenantId: tenant.id,
-    actor: validEmail,
-    actorUserId: userId,
+    tenantId: account.tenantId,
+    actor: account.email,
+    actorUserId: account.userId,
     role: roleDef.name,
-    action: 'Authenticated Signed Session (R0)',
+    action: 'Authenticated Account Session (R0.1)',
     targetResource: tenant.name,
     outcome: 'Verified',
     sourceIp: getTrustedClientIp(req),
@@ -270,14 +287,12 @@ apiV1Router.post('/adapters/:id/sync', (req, res) => {
     return;
   }
 
-  // Strictly tenant-scoped lookup (P0-2 fix)
   const adapter = clientOpsStore.findAdapterForTenant(auth.tenantId, req.params.id);
   if (!adapter) {
     res.status(404).json({ error: 'Integration adapter not found in current tenant scope.' });
     return;
   }
 
-  // Deterministic simulated poll — no random health score mutations (P1-03 fix)
   adapter.lastSyncAt = new Date().toISOString();
   adapter.dataMode = 'SIMULATED';
 
@@ -547,7 +562,6 @@ apiV1Router.post('/automation/:id/execute', (req, res) => {
     return;
   }
 
-  // P0-3 fix: Honest SIMULATED execution — never mutate unresolvedDevices or falsely claim live remediation
   playbook.approvalState = playbook.requiresHumanApproval ? 'Approved' : 'Auto-Safe';
   playbook.lastRunAt = 'Simulated just now';
 
@@ -589,10 +603,78 @@ apiV1Router.get('/iam/governance', (req, res) => {
     apiVersion: 'v1',
     data: {
       roles: clientOpsStore.roles,
-      clusterNodes: clientOpsStore.clusterNodes,
+      clusterNodes: clientOpsStore.getClusterNodesForTenant(auth.tenantId),
       auditLogs: clientOpsStore.getAuditLogsForTenant(auth.tenantId),
+      users: auth.roleId === 'sys_admin' ? userRegistry.listUsersForTenant(auth.tenantId) : [],
     },
   });
+});
+
+// Tenant-scoped User Provisioning (System Administrator only)
+apiV1Router.post('/iam/users', (req, res) => {
+  const auth = req.authContext!;
+  if (auth.roleId !== 'sys_admin') {
+    clientOpsStore.addAuditEvent({
+      tenantId: auth.tenantId,
+      actor: auth.email,
+      actorUserId: auth.userId,
+      role: auth.roleName,
+      action: 'Denied User Provisioning Attempt',
+      targetResource: 'IAM User Registry',
+      outcome: 'Denied',
+      sourceIp: getTrustedClientIp(req),
+    });
+    res.status(403).json({ error: 'Only System Administrator can provision user accounts.' });
+    return;
+  }
+
+  const { email, password, roleId, displayName, tenantId } = req.body ?? {};
+  // Prevent cross-tenant account creation by a tenant-scoped admin
+  if (tenantId !== undefined && tenantId !== auth.tenantId) {
+    res.status(403).json({
+      error: 'Tenant administrators cannot provision accounts outside their assigned tenant.',
+    });
+    return;
+  }
+
+  const validEmail = validateEmail(email);
+  if (!validEmail) {
+    res.status(400).json({ error: 'Valid email is required.' });
+    return;
+  }
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    res.status(400).json({ error: 'Password must be between 8 and 128 characters.' });
+    return;
+  }
+  if (!VALID_ROLES.includes(roleId)) {
+    res.status(400).json({ error: 'Invalid RBAC roleId.' });
+    return;
+  }
+
+  try {
+    const created = userRegistry.createUser({
+      email: validEmail,
+      displayName: typeof displayName === 'string' ? displayName : undefined,
+      password,
+      roleId,
+      tenantId: auth.tenantId,
+    });
+
+    clientOpsStore.addAuditEvent({
+      tenantId: auth.tenantId,
+      actor: auth.email,
+      actorUserId: auth.userId,
+      role: auth.roleName,
+      action: `Provisioned User Account (${created.roleId})`,
+      targetResource: created.email,
+      outcome: 'Allowed',
+      sourceIp: getTrustedClientIp(req),
+    });
+
+    res.status(201).json({ apiVersion: 'v1', data: created });
+  } catch (err: any) {
+    res.status(409).json({ error: err?.message || 'Unable to provision user.' });
+  }
 });
 
 apiV1Router.get('/reports/export', (req, res) => {
@@ -668,7 +750,6 @@ apiV1Router.post('/ai/analyze', async (req, res) => {
 
     res.json({ apiVersion: 'v1', data: analysis });
   } catch (err: unknown) {
-    // Log detailed provider error server-side only; return sanitized error to client (P1-06 fix)
     console.error('[AI Operations Error]', err);
     const sanitized = sanitizeProviderError(err);
     res.status(sanitized.status).json({ error: sanitized.message });

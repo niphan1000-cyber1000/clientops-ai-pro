@@ -25,6 +25,8 @@ import type {
   OsFamily,
   PatchItem,
   RoleDefinition,
+  UserAccountSummary,
+  UserRoleId,
 } from './types/clientops';
 import { AuthGateView } from './components/AuthGateView';
 import { ControlPlaneView } from './components/ControlPlaneView';
@@ -70,6 +72,7 @@ export default function App() {
   const [roles, setRoles] = useState<RoleDefinition[]>([]);
   const [clusterNodes, setClusterNodes] = useState<HybridClusterNode[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditEvent[]>([]);
+  const [tenantUsers, setTenantUsers] = useState<UserAccountSummary[]>([]);
 
   const [deviceOsFilter, setDeviceOsFilter] = useState<string>('All');
   const [deviceTagFilter, setDeviceTagFilter] = useState<string>('All');
@@ -123,6 +126,7 @@ export default function App() {
       setRoles(governanceData.roles);
       setClusterNodes(governanceData.clusterNodes);
       setAuditLogs(governanceData.auditLogs);
+      setTenantUsers(governanceData.users);
     } catch (err: any) {
       setBannerError(err?.message || 'Failed to load ClientOps telemetry.');
     } finally {
@@ -153,6 +157,7 @@ export default function App() {
     setPlaybooks([]);
     setExecutionLogs([]);
     setAuditLogs([]);
+    setTenantUsers([]);
     await refreshAuthStatus();
   };
 
@@ -168,7 +173,7 @@ export default function App() {
     return (
       <AuthGateView
         status={authStatus}
-        onBootstrap={clientOpsApi.bootstrapPasscode}
+        onBootstrap={clientOpsApi.bootstrapAdmin}
         onLogin={clientOpsApi.login}
         onAuthenticated={(user) => {
           setSessionUser(user);
@@ -268,12 +273,29 @@ export default function App() {
     }
   };
 
+  const handleCreateTenantUser = async (body: {
+    email: string;
+    password: string;
+    roleId: UserRoleId;
+    displayName?: string;
+  }) => {
+    setBannerError(null);
+    try {
+      const created = await clientOpsApi.createTenantUser(body);
+      const gov = await clientOpsApi.getGovernance();
+      setTenantUsers(gov.users);
+      setAuditLogs(gov.auditLogs);
+      showToast(`Provisioned ${created.email} (${created.roleId}).`);
+    } catch (err: any) {
+      setBannerError(err?.message || 'Unable to provision operator.');
+    }
+  };
+
   const currentTabTitle = NAV_ITEMS.find((n) => n.id === activeTab)?.label ?? 'Control Plane';
   const openIncidentCount = incidents.filter((i) => i.status !== 'Resolved').length;
 
   return (
     <div className="min-h-screen ops-dot-canvas text-slate-100 flex">
-      {/* Slim Vertical Left Navigation Rail */}
       <aside className="w-16 shrink-0 bg-[#0b0f17] border-r border-white/[0.06] flex flex-col items-center py-4 justify-between sticky top-0 h-screen z-30">
         <div className="flex flex-col items-center gap-6">
           <button
@@ -338,9 +360,7 @@ export default function App() {
         </button>
       </aside>
 
-      {/* Main Content Viewport */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar Contract: 3 zones */}
         <header className="h-14 px-6 border-b border-white/[0.06] bg-[#0a0e15]/85 backdrop-blur-md sticky top-0 z-20 flex items-center justify-between gap-8">
           <div className="flex items-center gap-3 min-w-0">
             <span className="text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
@@ -489,6 +509,8 @@ export default function App() {
                   onSignOut={handleSignOut}
                   clusterNodes={clusterNodes}
                   auditLogs={auditLogs}
+                  users={tenantUsers}
+                  onCreateUser={handleCreateTenantUser}
                 />
               )}
             </>

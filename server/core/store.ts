@@ -764,9 +764,10 @@ class ClientOpsCoreStore {
     },
   ];
 
-  public readonly clusterNodes: HybridClusterNode[] = [
+  private clusterNodes: HybridClusterNode[] = [
     {
       id: 'node-core-apse1',
+      tenantId: 'tenant-acme-global',
       serviceName: 'core-inventory-service',
       region: 'ap-southeast-1 (Singapore)',
       cloudProvider: 'AWS',
@@ -779,6 +780,7 @@ class ClientOpsCoreStore {
     },
     {
       id: 'node-adapter-ea',
+      tenantId: 'tenant-acme-global',
       serviceName: 'adapter-ingestion-workers',
       region: 'eastasia (Hong Kong)',
       cloudProvider: 'Azure',
@@ -791,6 +793,7 @@ class ClientOpsCoreStore {
     },
     {
       id: 'node-event-gke',
+      tenantId: 'tenant-acme-global',
       serviceName: 'event-correlation-engine',
       region: 'asia-east1 (Taiwan)',
       cloudProvider: 'GCP',
@@ -803,6 +806,7 @@ class ClientOpsCoreStore {
     },
     {
       id: 'node-edge-bkk',
+      tenantId: 'tenant-acme-global',
       serviceName: 'hybrid-onprem-relay',
       region: 'onprem-bkk-dc01',
       cloudProvider: 'On-Prem Edge',
@@ -811,6 +815,32 @@ class ClientOpsCoreStore {
       cpuLoadPct: 28,
       queueLag: 0,
       state: 'Standby',
+      dataMode: 'DEMO',
+    },
+    {
+      id: 'node-sfg-apse1',
+      tenantId: 'tenant-siam-fin',
+      serviceName: 'sfg-regulated-core-relay',
+      region: 'ap-southeast-1 (Dedicated VPC)',
+      cloudProvider: 'AWS',
+      replicas: '3 / 3 Ready',
+      availabilityPct: 99.99,
+      cpuLoadPct: 31,
+      queueLag: 0,
+      state: 'Active',
+      dataMode: 'DEMO',
+    },
+    {
+      id: 'node-sfg-edge',
+      tenantId: 'tenant-siam-fin',
+      serviceName: 'sfg-branch-onprem-bridge',
+      region: 'onprem-sfg-dc01',
+      cloudProvider: 'On-Prem Edge',
+      replicas: '2 / 2 HA Pair',
+      availabilityPct: 99.97,
+      cpuLoadPct: 24,
+      queueLag: 0,
+      state: 'Active',
       dataMode: 'DEMO',
     },
   ];
@@ -1041,6 +1071,10 @@ class ClientOpsCoreStore {
 
   public getAuditLogsForTenant(tenantId: string): AuditEvent[] {
     return this.auditLogs.filter((e) => e.tenantId === tenantId);
+  }
+
+  public getClusterNodesForTenant(tenantId: string): HybridClusterNode[] {
+    return this.clusterNodes.filter((n) => n.tenantId === tenantId);
   }
 
   public addAuditEvent(entry: Omit<AuditEvent, 'id' | 'timestamp'>): AuditEvent {

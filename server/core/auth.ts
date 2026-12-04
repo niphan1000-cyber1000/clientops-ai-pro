@@ -8,7 +8,7 @@ export interface SignedTokenClaims {
   displayName: string;
   roleId: UserRoleId;
   tenantId: string;
-  authMode: 'Passcode Session (R0)' | 'Env Passcode Session (R0)';
+  authMode: 'Account Session (R0.1)';
   iat: number;
   exp: number;
   jti: string;
@@ -22,61 +22,48 @@ declare global {
   }
 }
 
-const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
-function getSigningKey(): string {
-  return process.env.SESSION_SECRET || EPHEMERAL_SECRET;
+const DEV_EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+
+export function validateRuntimeSecrets(): void {
+  if (process.env.NODE_ENV === 'production') {
+    const secret = process.env.SESSION_SECRET?.trim() ?? '';
+    if (secret.length < 32) {
+      throw new Error(
+        'FATAL: SESSION_SECRET must be set (>= 32 characters) when NODE_ENV=production.'
+      );
+    }
+  }
 }
 
-interface StoredPasscodeHash {
-  salt: string;
-  hashHex: string;
+export function getSigningKey(): string {
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (process.env.NODE_ENV === 'production') {
+    if (!configured || configured.length < 32) {
+      throw new Error('SESSION_SECRET is missing or too short for production.');
+    }
+    return configured;
+  }
+  return configured && configured.length >= 16 ? configured : DEV_EPHEMERAL_SECRET;
 }
 
-let claimedPasscodeHash: StoredPasscodeHash | null = null;
 const revokedTokens = new Set<string>();
 
-function hashPasscode(passcode: string, salt: string): string {
-  return crypto.scryptSync(passcode, salt, 64).toString('hex');
-}
-
-function verifyHash(passcode: string, stored: StoredPasscodeHash): boolean {
-  const computed = crypto.scryptSync(passcode, stored.salt, 64);
-  const expected = Buffer.from(stored.hashHex, 'hex');
-  if (computed.length !== expected.length) return false;
-  return crypto.timingSafeEqual(computed, expected);
-}
-
-export function isEnvPasscodeConfigured(): boolean {
-  return Boolean(process.env.CLIENTOPS_ADMIN_PASSCODE && process.env.CLIENTOPS_ADMIN_PASSCODE.trim().length > 0);
-}
-
-export function hasConfiguredPasscode(): boolean {
-  return isEnvPasscodeConfigured() || claimedPasscodeHash !== null;
-}
-
-export function claimInitialPasscode(passcode: string): boolean {
-  if (hasConfiguredPasscode()) {
+export function verifyProvisioningSecret(providedSecret: unknown): boolean {
+  const expected = process.env.CLIENTOPS_PROVISIONING_SECRET?.trim();
+  if (!expected || expected.length < 12) {
     return false;
   }
-  const salt = crypto.randomBytes(16).toString('hex');
-  claimedPasscodeHash = {
-    salt,
-    hashHex: hashPasscode(passcode, salt),
-  };
-  return true;
-}
-
-export function verifyWorkspacePasscode(passcode: string): boolean {
-  const envPass = process.env.CLIENTOPS_ADMIN_PASSCODE;
-  if (envPass && envPass.trim().length > 0) {
-    const a = Buffer.from(passcode);
-    const b = Buffer.from(envPass.trim());
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
-  }
-  if (!claimedPasscodeHash) {
+  if (typeof providedSecret !== 'string' || providedSecret.length === 0) {
     return false;
   }
-  return verifyHash(passcode, claimedPasscodeHash);
+  const a = Buffer.from(providedSecret.trim());
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export function isBootstrapAvailable(): boolean {
+  const expected = process.env.CLIENTOPS_PROVISIONING_SECRET?.trim();
+  return Boolean(expected && expected.length >= 12);
 }
 
 function base64UrlEncode(input: string | Buffer): string {
@@ -88,11 +75,16 @@ function base64UrlEncode(input: string | Buffer): string {
 }
 
 function base64UrlDecode(input: string): string {
-  const padded = input.replaceAll('-', '+').replaceAll('_', '/') + '==='.slice((input.length + 3) % 4);
+  const padded =
+    input.replaceAll('-', '+').replaceAll('_', '/') +
+    '==='.slice((input.length + 3) % 4);
   return Buffer.from(padded, 'base64').toString('utf8');
 }
 
-export function signSessionToken(claims: Omit<SignedTokenClaims, 'iat' | 'exp' | 'jti'>, ttlSeconds = 3600 * 8): {
+export function signSessionToken(
+  claims: Omit<SignedTokenClaims, 'iat' | 'exp' | 'jti'>,
+  ttlSeconds = 3600 * 8
+): {
   token: string;
   claims: SignedTokenClaims;
 } {
@@ -107,7 +99,10 @@ export function signSessionToken(claims: Omit<SignedTokenClaims, 'iat' | 'exp' |
   const headerPart = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const payloadPart = base64UrlEncode(JSON.stringify(fullClaims));
   const signature = base64UrlEncode(
-    crypto.createHmac('sha256', getSigningKey()).update(`${headerPart}.${payloadPart}`).digest()
+    crypto
+      .createHmac('sha256', getSigningKey())
+      .update(`${headerPart}.${payloadPart}`)
+      .digest()
   );
 
   return {
@@ -122,7 +117,10 @@ export function verifySessionToken(token: string): SignedTokenClaims | null {
   const [headerPart, payloadPart, sigPart] = parts;
 
   const expectedSig = base64UrlEncode(
-    crypto.createHmac('sha256', getSigningKey()).update(`${headerPart}.${payloadPart}`).digest()
+    crypto
+      .createHmac('sha256', getSigningKey())
+      .update(`${headerPart}.${payloadPart}`)
+      .digest()
   );
 
   const a = Buffer.from(sigPart);
@@ -149,8 +147,7 @@ export function revokeSessionToken(token: string): void {
   }
 }
 
-export function resetAuthForTests(): void {
-  claimedPasscodeHash = null;
+export function resetAuthRevocationsForTests(): void {
   revokedTokens.clear();
 }
 
@@ -158,11 +155,15 @@ export function createRequireAuthMiddleware(
   resolveRoleName: (roleId: UserRoleId) => string,
   resolveTenantName: (tenantId: string) => string | null
 ) {
-  return (req: express.Request, res: express.Response, next: express.NextFunction): void => {
-    // Reject any attempt to spoof roles via untrusted HTTP headers
+  return (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ): void => {
     if (req.header('x-clientops-role') !== undefined) {
       res.status(400).json({
-        error: 'Client-supplied role headers (x-clientops-role) are rejected. Authenticate via signed Bearer session.',
+        error:
+          'Client-supplied role headers (x-clientops-role) are rejected. Authenticate via signed Bearer session.',
       });
       return;
     }

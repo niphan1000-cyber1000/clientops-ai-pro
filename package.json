@@ -1,7 +1,7 @@
 {
   "name": "clientops-ai-pro",
   "private": true,
-  "version": "0.1.0-r0",
+  "version": "0.1.0-r0.1",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/security.test.ts"
+    "test": "tsx --test tests/security.test.ts",
+    "provision": "tsx server/cli/provision.ts"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",

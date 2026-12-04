@@ -1,25 +1,16 @@
 import React, { useState } from 'react';
-import { Lock, ShieldCheck } from 'lucide-react';
-import type {
-  AuthBootstrapStatus,
-  AuthSessionUser,
-  UserRoleId,
-} from '../types/clientops';
+import { Lock, ShieldCheck, KeyRound } from 'lucide-react';
+import type { AuthBootstrapStatus, AuthSessionUser } from '../types/clientops';
 
 interface AuthGateViewProps {
   status: AuthBootstrapStatus;
   onBootstrap: (body: {
-    passcode: string;
+    provisioningSecret: string;
     email: string;
-    roleId: UserRoleId;
+    password: string;
     tenantId: string;
   }) => Promise<AuthSessionUser>;
-  onLogin: (body: {
-    passcode: string;
-    email: string;
-    roleId: UserRoleId;
-    tenantId: string;
-  }) => Promise<AuthSessionUser>;
+  onLogin: (body: { email: string; password: string }) => Promise<AuthSessionUser>;
   onAuthenticated: (user: AuthSessionUser) => void;
 }
 
@@ -29,9 +20,9 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
   onLogin,
   onAuthenticated,
 }) => {
-  const [email, setEmail] = useState('engineer@acme.example');
-  const [passcode, setPasscode] = useState('');
-  const [roleId, setRoleId] = useState<UserRoleId>('sys_admin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [provisioningSecret, setProvisioningSecret] = useState('');
   const [tenantId, setTenantId] = useState<string>(
     status.tenants[0]?.id ?? 'tenant-acme-global'
   );
@@ -43,9 +34,10 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
     setError(null);
     setSubmitting(true);
     try {
-      const user = status.requiresFirstRunSetup
-        ? await onBootstrap({ passcode, email, roleId, tenantId })
-        : await onLogin({ passcode, email, roleId, tenantId });
+      const user =
+        status.requiresProvisioning && status.bootstrapEnabled
+          ? await onBootstrap({ provisioningSecret, email, password, tenantId })
+          : await onLogin({ email, password });
       onAuthenticated(user);
     } catch (err: any) {
       setError(err?.message || 'Authentication failed.');
@@ -67,16 +59,31 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
                 ClientOps AI Pro
               </h1>
               <p className="text-xs text-slate-400">
-                R0 Stabilized Prototype · Signed Session & Tenant-Scoped RBAC
+                R0.1 Security Correction · Account-Bound RBAC & Tenant Isolation
               </p>
             </div>
           </div>
 
-          <p className="text-xs text-slate-300 leading-relaxed pt-1">
-            {status.requiresFirstRunSetup
-              ? 'First-run setup: claim a workspace passcode (stored hashed on the server) and select your initial operator persona and tenant.'
-              : 'Enter the workspace passcode to obtain a server-signed Bearer session token scoped to your tenant and role.'}
-          </p>
+          {status.requiresProvisioning && !status.bootstrapEnabled ? (
+            <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 p-3.5 text-xs text-amber-200 space-y-1.5">
+              <div className="font-semibold text-amber-300 flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5" />
+                Trusted Server Provisioning Required
+              </div>
+              <p className="leading-relaxed">
+                Unauthenticated web admin claim is disabled. To provision the first System Administrator, set{' '}
+                <code className="font-mono text-amber-100">CLIENTOPS_PROVISIONING_SECRET</code> (min 12 chars) or{' '}
+                <code className="font-mono text-amber-100">CLIENTOPS_ADMIN_EMAIL</code> /{' '}
+                <code className="font-mono text-amber-100">CLIENTOPS_ADMIN_PASSWORD</code> in Settings &gt; Secrets, or run the server CLI provisioner.
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-300 leading-relaxed pt-1">
+              {status.requiresProvisioning
+                ? 'Authorized initial provisioning: provide the server CLIENTOPS_PROVISIONING_SECRET to create the first System Administrator.'
+                : 'Sign in with your provisioned account credentials. Roles and tenant scope are assigned strictly by the server.'}
+            </p>
+          )}
         </div>
 
         {error && (
@@ -86,9 +93,46 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {status.requiresProvisioning && status.bootstrapEnabled && (
+            <>
+              <div className="space-y-1.5">
+                <label htmlFor="prov-secret" className="text-xs text-slate-300">
+                  Provisioning Secret (from Server Secrets)
+                </label>
+                <input
+                  id="prov-secret"
+                  type="password"
+                  required
+                  value={provisioningSecret}
+                  onChange={(e) => setProvisioningSecret(e.target.value)}
+                  placeholder="Enter CLIENTOPS_PROVISIONING_SECRET"
+                  className="w-full bg-slate-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-cyan-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="prov-tenant" className="text-xs text-slate-300">
+                  Initial Tenant Organization
+                </label>
+                <select
+                  id="prov-tenant"
+                  value={tenantId}
+                  onChange={(e) => setTenantId(e.target.value)}
+                  className="w-full bg-slate-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-cyan-400"
+                >
+                  {status.tenants.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
+
           <div className="space-y-1.5">
             <label htmlFor="auth-email" className="text-xs text-slate-300">
-              Operator Identity Email
+              Account Email
             </label>
             <input
               id="auth-email"
@@ -96,87 +140,44 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              placeholder="admin@enterprise.example"
               className="w-full bg-slate-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-cyan-400"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="auth-passcode" className="text-xs text-slate-300">
-              {status.requiresFirstRunSetup
-                ? 'Claim Workspace Passcode (min 6 characters)'
-                : 'Workspace Passcode'}
+            <label htmlFor="auth-password" className="text-xs text-slate-300">
+              Password (min 8 characters)
             </label>
             <input
-              id="auth-passcode"
+              id="auth-password"
               type="password"
               required
-              minLength={6}
-              value={passcode}
-              onChange={(e) => setPasscode(e.target.value)}
-              placeholder={
-                status.requiresFirstRunSetup
-                  ? 'Create a session passcode for this preview'
-                  : 'Enter workspace passcode'
-              }
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter account password"
               className="w-full bg-slate-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-cyan-400"
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label htmlFor="auth-tenant" className="text-xs text-slate-300">
-                Tenant Scope
-              </label>
-              <select
-                id="auth-tenant"
-                value={tenantId}
-                onChange={(e) => setTenantId(e.target.value)}
-                className="w-full bg-slate-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-cyan-400"
-              >
-                {status.tenants.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="auth-role" className="text-xs text-slate-300">
-                RBAC Role
-              </label>
-              <select
-                id="auth-role"
-                value={roleId}
-                onChange={(e) => setRoleId(e.target.value as UserRoleId)}
-                className="w-full bg-slate-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-cyan-400"
-              >
-                {status.availableRoles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
           <button
             type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 px-4 text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-lg transition-colors disabled:opacity-60"
+            disabled={submitting || (status.requiresProvisioning && !status.bootstrapEnabled)}
+            className="w-full py-2.5 px-4 text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-lg transition-colors disabled:opacity-50"
           >
             {submitting
               ? 'Verifying...'
-              : status.requiresFirstRunSetup
-              ? 'Claim Passcode & Start Signed Session'
-              : 'Sign In to Control Plane'}
+              : status.requiresProvisioning && status.bootstrapEnabled
+              ? 'Verify Secret & Provision Admin'
+              : 'Sign In'}
           </button>
         </form>
 
         <div className="pt-4 border-t border-white/[0.07] text-[11px] text-slate-400 flex items-start gap-2">
           <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
           <span>
-            Dashboard metrics and remediation workflows in R0 are explicitly labeled DEMO / SIMULATED. Client-supplied role headers are rejected by the backend.
+            Roles and tenant bindings cannot be self-assigned during sign-in. Dashboard metrics remain labeled DEMO / SIMULATED in R0.1.
           </span>
         </div>
       </div>
