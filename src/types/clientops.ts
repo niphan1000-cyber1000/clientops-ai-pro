@@ -2,6 +2,8 @@ export type OsFamily = 'Windows' | 'Linux' | 'macOS' | 'iOS' | 'Android' | 'Clou
 
 export type AdapterCategory = 'security' | 'uem' | 'identity' | 'discovery' | 'itsm' | 'network';
 
+export type DataClassification = 'DEMO' | 'SIMULATED' | 'LIVE' | 'VERIFIED';
+
 export type UserRoleId =
   | 'sys_admin'
   | 'client_engineer'
@@ -9,6 +11,32 @@ export type UserRoleId =
   | 'it_support'
   | 'it_manager'
   | 'auditor';
+
+export interface TenantDefinition {
+  id: string;
+  name: string;
+  region: string;
+  tier: string;
+}
+
+export interface AuthSessionUser {
+  userId: string;
+  email: string;
+  displayName: string;
+  roleId: UserRoleId;
+  roleName: string;
+  tenantId: string;
+  tenantName: string;
+  authMode: 'Passcode Session (R0)' | 'Env Passcode Session (R0)';
+  expiresAt: string;
+}
+
+export interface AuthBootstrapStatus {
+  passcodeConfigured: boolean;
+  requiresFirstRunSetup: boolean;
+  tenants: TenantDefinition[];
+  availableRoles: Array<{ id: UserRoleId; name: string; scope: string }>;
+}
 
 export interface RoleDefinition {
   id: UserRoleId;
@@ -23,6 +51,8 @@ export interface RoleDefinition {
 
 export interface IntegrationAdapter {
   id: string;
+  tenantId: string;
+  dataMode: DataClassification;
   name: string;
   vendor: string;
   category: AdapterCategory;
@@ -63,6 +93,10 @@ export interface HealthTimePoint {
 }
 
 export interface EstateSummary {
+  tenantId: string;
+  tenantName: string;
+  dataMode: DataClassification;
+  seededSampleDevices: number;
   totalDevices: number;
   growthDelta: number;
   reportingRatePct: number;
@@ -94,6 +128,8 @@ export interface EstateSummary {
 
 export interface EndpointAsset {
   id: string;
+  tenantId: string;
+  dataMode: DataClassification;
   hostname: string;
   serialNumber: string;
   osFamily: OsFamily;
@@ -122,6 +158,8 @@ export interface EndpointAsset {
 
 export interface PatchItem {
   id: string;
+  tenantId: string;
+  dataMode: DataClassification;
   cveOrKb: string;
   title: string;
   osFamily: OsFamily;
@@ -142,6 +180,8 @@ export interface IncidentTimelineEntry {
 
 export interface IncidentRecord {
   id: string;
+  tenantId: string;
+  dataMode: DataClassification;
   title: string;
   description: string;
   severity: 'Critical' | 'High' | 'Medium' | 'Low';
@@ -162,6 +202,8 @@ export interface IncidentRecord {
 
 export interface AutomationPlaybook {
   id: string;
+  tenantId: string;
+  dataMode: DataClassification;
   name: string;
   category: 'Health Check' | 'Remediation' | 'Compliance Enforcement' | 'Patch Prep';
   triggerType: 'Continuous' | 'One-Time' | 'Event-Driven';
@@ -178,12 +220,16 @@ export interface AutomationPlaybook {
 
 export interface AutomationExecutionLog {
   id: string;
+  jobId: string;
+  tenantId: string;
+  dataMode: DataClassification;
   playbookId: string;
   playbookName: string;
   initiatedBy: string;
   approvedBy: string | null;
   targetScope: string;
-  status: 'Succeeded' | 'Awaiting Approval' | 'Rolled Back';
+  status: 'SIMULATED' | 'Awaiting Approval' | 'Rolled Back';
+  executionNote: string;
   timestamp: string;
   affectedCount: number;
 }
@@ -198,12 +244,15 @@ export interface HybridClusterNode {
   cpuLoadPct: number;
   queueLag: number;
   state: 'Active' | 'Standby';
+  dataMode: DataClassification;
 }
 
 export interface AuditEvent {
   id: string;
+  tenantId: string;
   timestamp: string;
   actor: string;
+  actorUserId: string;
   role: string;
   action: string;
   targetResource: string;
@@ -212,6 +261,8 @@ export interface AuditEvent {
 }
 
 export interface AiAnalysisResult {
+  dataMode: DataClassification;
+  tenantId: string;
   summary: string;
   rootCauseHypotheses: Array<{
     hypothesis: string;

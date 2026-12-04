@@ -102,7 +102,7 @@ export const EndpointsView: React.FC<EndpointsViewProps> = ({
         </div>
 
         <div className="text-xs font-mono tabular-nums text-slate-400">
-          Showing {filteredDevices.length} of {devices.length} representative telemetry nodes
+          DEMO Dataset · Showing {filteredDevices.length} of {devices.length} seeded samples
         </div>
       </div>
 

@@ -18,25 +18,36 @@ function getGeminiClient(): GoogleGenAI {
 }
 
 export async function analyzeOperationalContext(input: {
+  tenantId: string;
   query: string;
   incidentId?: string;
 }): Promise<AiAnalysisResult> {
   const ai = getGeminiClient();
-  const estate = clientOpsStore.getEstateSummary();
+  const estate = clientOpsStore.getEstateSummaryForTenant(input.tenantId);
+  const tenantIncidents = clientOpsStore.getIncidentsForTenant(input.tenantId);
+  const tenantAdapters = clientOpsStore.getAdaptersForTenant(input.tenantId);
+  const tenantDevices = clientOpsStore.getDevicesForTenant(input.tenantId);
+  const tenantPlaybooks = clientOpsStore.getPlaybooksForTenant(input.tenantId);
+
   const incident = input.incidentId
-    ? clientOpsStore.incidents.find((i) => i.id === input.incidentId)
+    ? tenantIncidents.find((i) => i.id === input.incidentId)
     : undefined;
 
+  // Strictly scoped to the authenticated user's tenant (P1-05 fix)
   const operationalSnapshot = {
+    tenantId: input.tenantId,
+    tenantName: estate.tenantName,
+    dataMode: estate.dataMode,
     estateTotals: {
       totalDevices: estate.totalDevices,
+      seededSampleDevices: estate.seededSampleDevices,
       osBreakdown: estate.osBreakdown,
       patchCompliancePct: estate.patchCompliancePct,
       securityPolicyCompliancePct: estate.securityPolicyCompliancePct,
       mttdMinutes: estate.mttdMinutes,
       mttrMinutes: estate.mttrMinutes,
     },
-    adapters: clientOpsStore.adapters.map((a) => ({
+    adapters: tenantAdapters.map((a) => ({
       id: a.id,
       name: a.name,
       osSupport: a.osSupport,
@@ -45,12 +56,12 @@ export async function analyzeOperationalContext(input: {
       totalCount: a.totalCount,
       status: a.status,
     })),
-    openIncidents: clientOpsStore.incidents,
+    openIncidents: tenantIncidents,
     focusedIncident: incident ?? null,
-    degradedDevices: clientOpsStore.devices.filter(
+    degradedDevices: tenantDevices.filter(
       (d) => d.complianceState !== 'Compliant' || d.predictiveRiskScore >= 50
     ),
-    availablePlaybooks: clientOpsStore.playbooks.map((p) => ({
+    availablePlaybooks: tenantPlaybooks.map((p) => ({
       id: p.id,
       name: p.name,
       requiresHumanApproval: p.requiresHumanApproval,
@@ -63,14 +74,14 @@ export async function analyzeOperationalContext(input: {
     model: 'gemini-4-hydrogen',
     contents: [
       `Operator Question / Investigation Focus: ${input.query}`,
-      `Live ClientOps Multi-Platform Telemetry Snapshot:\n${JSON.stringify(operationalSnapshot, null, 2)}`,
+      `Tenant-Scoped ClientOps Telemetry Snapshot (${input.tenantId}):\n${JSON.stringify(operationalSnapshot, null, 2)}`,
     ].join('\n\n'),
     config: {
       systemInstruction: [
         'You are the ClientOps AI Pro Operations Assistant for enterprise Client System Engineers and Security Engineers.',
         'Strict Rules:',
-        '1. Every statement must be grounded in the provided live ClientOps telemetry snapshot (cite specific adapter names, device hostnames, incident IDs, or playbook IDs).',
-        '2. Never fabricate metrics or hostnames not present in the snapshot.',
+        '1. Every statement must be grounded in the provided tenant-scoped telemetry snapshot (cite specific adapter names, device hostnames, incident IDs, or playbook IDs).',
+        '2. Never fabricate metrics or hostnames not present in the snapshot, and explicitly recognize this is DEMO/SIMULATED prototype telemetry.',
         '3. You are strictly advisory and read-only: NEVER claim you executed a privileged action; always note when human approval is required.',
         '4. Highlight cross-OS correlations (Windows, Linux, macOS, Mobile, Cloud) and repeated incident patterns.',
         '5. Keep the response concise, crisp, and actionable for SRE/CSME incident triage.',
@@ -129,8 +140,10 @@ export async function analyzeOperationalContext(input: {
   });
 
   const rawText = (response.text ?? '{}').trim();
-  const parsed = JSON.parse(rawText) as AiAnalysisResult;
+  const parsed = JSON.parse(rawText) as Partial<AiAnalysisResult>;
   return {
+    dataMode: 'DEMO',
+    tenantId: input.tenantId,
     summary: parsed.summary ?? 'Analysis completed.',
     rootCauseHypotheses: Array.isArray(parsed.rootCauseHypotheses) ? parsed.rootCauseHypotheses : [],
     repeatedPatternNote: parsed.repeatedPatternNote ?? 'No repeated 30-day pattern detected.',

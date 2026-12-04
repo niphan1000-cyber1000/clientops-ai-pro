@@ -87,7 +87,7 @@ export const ControlPlaneView: React.FC<ControlPlaneViewProps> = ({
           <div>
             <div className="flex items-center justify-between">
               <h2 className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
-                Estate Summary
+                Estate Summary · {estate.dataMode}
               </h2>
               <span className="text-[11px] font-mono tabular-nums text-slate-400">
                 {estate.reportingRatePct}% reporting
@@ -102,8 +102,8 @@ export const ControlPlaneView: React.FC<ControlPlaneViewProps> = ({
                 ↑ {estate.growthDelta}
               </span>
             </div>
-            <p className="text-[11px] font-medium tracking-wider uppercase text-slate-400 mt-0.5">
-              Managed Devices
+            <p className="text-[11px] font-medium text-slate-400 mt-0.5 tabular-nums">
+              Simulated Fleet ({estate.seededSampleDevices} seeded samples)
             </p>
 
             <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-400">
@@ -129,7 +129,7 @@ export const ControlPlaneView: React.FC<ControlPlaneViewProps> = ({
         <div className="ops-card rounded-xl p-5 flex flex-col justify-between min-h-[250px]">
           <div className="flex items-center justify-between">
             <h2 className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
-              Actions Summary
+              Actions Summary · SIMULATED
             </h2>
             <button
               type="button"
@@ -157,7 +157,7 @@ export const ControlPlaneView: React.FC<ControlPlaneViewProps> = ({
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-400">Success Rate</span>
+                  <span className="text-slate-400">Demo Rate</span>
                   <span className="font-mono tabular-nums text-emerald-400 font-semibold">
                     {estate.actionsContinuous.successRate}%
                   </span>
@@ -192,7 +192,7 @@ export const ControlPlaneView: React.FC<ControlPlaneViewProps> = ({
 
           <div className="mt-3 pt-3 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
             <span>MTTD {estate.mttdMinutes}m · MTTR {estate.mttrMinutes}m</span>
-            <span>Human approval active</span>
+            <span>Prototype Simulation Mode</span>
           </div>
         </div>
 

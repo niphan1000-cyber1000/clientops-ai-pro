@@ -29,14 +29,14 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
       <div className="ops-card rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-sm font-semibold text-white">
-            Approved Remediation Workflows & Scheduled Health Checks
+            Approved Remediation Workflows · SIMULATED (R0 Prototype)
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Sensitive actions require explicit human sign-off · Every playbook enforces a documented rollback strategy.
+            Sensitive playbooks enforce RBAC authorization · R0 runs log SIMULATED job records without invoking live remote endpoint agents.
           </p>
         </div>
-        <span className="text-xs font-mono text-cyan-300">
-          Zero Autonomous Privileged Execution
+        <span className="text-xs font-mono text-amber-300">
+          SIMULATED Execution Mode
         </span>
       </div>
 
@@ -48,13 +48,13 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="text-[11px] font-mono text-cyan-400">
-                    {pb.id} · {pb.category} · {pb.triggerType}
+                    {pb.id} · {pb.category} · {pb.triggerType} · {pb.dataMode}
                   </div>
                   <h3 className="mt-1 text-base font-semibold text-white">{pb.name}</h3>
                 </div>
                 <div className="text-right font-mono tabular-nums">
-                  <div className="text-sm font-bold text-emerald-400">{pb.successRate}%</div>
-                  <div className="text-[11px] text-slate-400">Success</div>
+                  <div className="text-sm font-bold text-slate-200">{pb.successRate}%</div>
+                  <div className="text-[11px] text-slate-400">Demo Baseline</div>
                 </div>
               </div>
 
@@ -66,7 +66,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                   <span className="text-slate-200 font-mono">{pb.targetOs.join(', ')}</span>
                 </div>
                 <div className="flex items-center justify-between text-slate-400">
-                  <span>Unresolved Cohort</span>
+                  <span>Target Cohort Size</span>
                   <span className="text-slate-200 font-mono tabular-nums">
                     {pb.unresolvedDevices.toLocaleString()} devices
                   </span>
@@ -101,10 +101,10 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
               >
                 <Play className="w-3.5 h-3.5" />
                 {runningId === pb.id
-                  ? 'Running...'
+                  ? 'Simulating...'
                   : pb.requiresHumanApproval
-                  ? 'Approve & Execute'
-                  : 'Run Health Check'}
+                  ? 'Approve & Simulate'
+                  : 'Simulate Health Check'}
               </button>
             </div>
           </div>
@@ -113,17 +113,22 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
 
       {/* Execution Logs */}
       <div className="ops-card rounded-xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-white/[0.07]">
-          <h3 className="text-sm font-semibold text-white">Automation Execution Ledger</h3>
+        <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-white">
+            Automation Execution Ledger (R0 Simulation Records)
+          </h3>
+          <span className="text-[11px] font-mono text-amber-300">
+            No live Go Agent connected yet
+          </span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-white/[0.07] text-[11px] uppercase tracking-wider text-slate-400 bg-white/[0.015]">
-                <th className="py-2.5 px-4 font-semibold">Run ID</th>
+                <th className="py-2.5 px-4 font-semibold">Run / Job ID</th>
                 <th className="py-2.5 px-4 font-semibold">Playbook</th>
                 <th className="py-2.5 px-4 font-semibold">Initiated / Approved By</th>
-                <th className="py-2.5 px-4 font-semibold">Scope</th>
+                <th className="py-2.5 px-4 font-semibold">Scope & Note</th>
                 <th className="py-2.5 px-4 font-semibold">Status</th>
                 <th className="py-2.5 px-4 font-semibold text-right">Timestamp</th>
               </tr>
@@ -131,7 +136,10 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
             <tbody className="divide-y divide-white/[0.05] text-xs">
               {logs.map((log) => (
                 <tr key={log.id} className="hover:bg-white/[0.02]">
-                  <td className="py-3 px-4 font-mono text-cyan-300">{log.id}</td>
+                  <td className="py-3 px-4 font-mono">
+                    <div className="text-cyan-300">{log.id}</div>
+                    <div className="text-[10px] text-slate-400">{log.jobId}</div>
+                  </td>
                   <td className="py-3 px-4 text-slate-100 font-medium">{log.playbookName}</td>
                   <td className="py-3 px-4 text-slate-300">
                     <div>{log.initiatedBy}</div>
@@ -139,12 +147,15 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                       {log.approvedBy ? `Approved: ${log.approvedBy}` : 'Pending Engineer Sign-off'}
                     </div>
                   </td>
-                  <td className="py-3 px-4 text-slate-300">{log.targetScope}</td>
+                  <td className="py-3 px-4 text-slate-300">
+                    <div>{log.targetScope}</div>
+                    <div className="text-[11px] text-amber-300/90">{log.executionNote}</div>
+                  </td>
                   <td className="py-3 px-4">
                     <span
                       className={
-                        log.status === 'Succeeded'
-                          ? 'text-emerald-400 font-medium'
+                        log.status === 'SIMULATED'
+                          ? 'text-cyan-300 font-mono font-medium'
                           : log.status === 'Awaiting Approval'
                           ? 'text-amber-300 font-medium'
                           : 'text-rose-400 font-medium'

@@ -1,16 +1,18 @@
 import type { IntegrationAdapter } from '../../src/types/clientops.ts';
 
 /**
- * Platform Integration Adapter Registry
- * Decouples Product Core from vendor-specific telemetry and control APIs.
- * Each adapter declares explicit OS support, versioned capabilities, and HA region.
+ * Platform Integration Adapter Registry (R0)
+ * Decouples Product Core from vendor-specific telemetry APIs.
+ * Every record carries explicit tenantId and dataMode ('DEMO' | 'SIMULATED').
  */
-export function createInitialAdapters(): IntegrationAdapter[] {
+export function createSeededAdapters(): IntegrationAdapter[] {
   const now = new Date().toISOString();
 
-  return [
+  const acmeAdapters: IntegrationAdapter[] = [
     {
       id: 'crowdstrike',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'Crowdstrike',
       vendor: 'CrowdStrike Falcon',
       category: 'security',
@@ -32,6 +34,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'jamf',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'Jamf',
       vendor: 'Jamf Pro MDM',
       category: 'uem',
@@ -53,6 +57,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'defender-atp',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'Microsoft Defender ATP',
       vendor: 'Microsoft Security',
       category: 'security',
@@ -74,6 +80,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'intune',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'Microsoft Intune',
       vendor: 'Microsoft Endpoint Manager',
       category: 'uem',
@@ -95,6 +103,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'zscaler',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'ZScaler Client',
       vendor: 'Zscaler Zero Trust',
       category: 'network',
@@ -116,6 +126,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'fleetdm-linux',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'FleetDM Linux',
       vendor: 'Fleet osquery',
       category: 'uem',
@@ -137,6 +149,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'aws-ssm',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'AWS SSM Hybrid',
       vendor: 'Amazon Web Services',
       category: 'discovery',
@@ -158,6 +172,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'android-enterprise',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'Android Enterprise',
       vendor: 'Google UEM API',
       category: 'uem',
@@ -179,6 +195,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'azure-ad',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'Azure AD',
       vendor: 'Microsoft Entra ID',
       category: 'identity',
@@ -200,6 +218,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'lansweeper',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'Lansweeper Scans',
       vendor: 'Lansweeper Discovery',
       category: 'discovery',
@@ -221,6 +241,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'onprem-ad',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'OnPrem AD',
       vendor: 'Active Directory DS',
       category: 'identity',
@@ -242,6 +264,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'qualys',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'Qualys Scans',
       vendor: 'Qualys VMDR',
       category: 'discovery',
@@ -263,6 +287,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'sccm',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'SCCM',
       vendor: 'Microsoft ConfigMgr',
       category: 'uem',
@@ -284,6 +310,8 @@ export function createInitialAdapters(): IntegrationAdapter[] {
     },
     {
       id: 'servicenow',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       name: 'ServiceNow',
       vendor: 'ServiceNow ITSM/CMDB',
       category: 'itsm',
@@ -304,4 +332,79 @@ export function createInitialAdapters(): IntegrationAdapter[] {
       description: 'Enterprise CMDB and incident synchronization adapter for standardized ticket escalation.',
     },
   ];
+
+  // Second isolated tenant dataset for Tenant Isolation verification
+  const siamAdapters: IntegrationAdapter[] = [
+    {
+      id: 'crowdstrike-siam',
+      tenantId: 'tenant-siam-fin',
+      dataMode: 'DEMO',
+      name: 'Crowdstrike',
+      vendor: 'CrowdStrike Falcon',
+      category: 'security',
+      adapterVersion: 'v2.4.1',
+      apiContract: 'cs-falcon-stream/v2',
+      osSupport: ['Windows', 'Linux', 'macOS'],
+      capabilities: ['EDR Sensor Health', 'Containment Readiness'],
+      featuredHealth: true,
+      healthPercent: 91,
+      healthyCount: 1120,
+      totalCount: 1230,
+      trendDelta: 3.1,
+      status: 'healthy',
+      lastSyncAt: now,
+      latencyMs: 92,
+      ringBreakdown: [91, 88, 84],
+      cloudRegion: 'ap-southeast-1',
+      description: 'Dedicated Siam Financial Falcon tenant telemetry.',
+    },
+    {
+      id: 'fleetdm-siam',
+      tenantId: 'tenant-siam-fin',
+      dataMode: 'DEMO',
+      name: 'FleetDM Linux',
+      vendor: 'Fleet osquery',
+      category: 'uem',
+      adapterVersion: 'v2.2.0',
+      apiContract: 'osquery-fleet/v1',
+      osSupport: ['Linux', 'Cloud VM'],
+      capabilities: ['LUKS Encryption Check', 'Kernel CVE Drift'],
+      featuredHealth: true,
+      healthPercent: 86,
+      healthyCount: 275,
+      totalCount: 320,
+      trendDelta: 2.0,
+      status: 'healthy',
+      lastSyncAt: now,
+      latencyMs: 79,
+      ringBreakdown: [86, 82, 75],
+      cloudRegion: 'ap-southeast-1',
+      description: 'Core banking Linux gateway osquery compliance adapter.',
+    },
+    {
+      id: 'intune-siam',
+      tenantId: 'tenant-siam-fin',
+      dataMode: 'DEMO',
+      name: 'Microsoft Intune',
+      vendor: 'Microsoft Endpoint Manager',
+      category: 'uem',
+      adapterVersion: 'v2.8.0',
+      apiContract: 'ms-graph-deviceMgmt/v1',
+      osSupport: ['Windows', 'iOS', 'Android'],
+      capabilities: ['BitLocker Compliance', 'Conditional Access State'],
+      featuredHealth: true,
+      healthPercent: 79,
+      healthyCount: 720,
+      totalCount: 910,
+      trendDelta: 4.2,
+      status: 'healthy',
+      lastSyncAt: now,
+      latencyMs: 125,
+      ringBreakdown: [79, 81, 70],
+      cloudRegion: 'eastasia',
+      description: 'Branch workstation & mobile compliance policy adapter.',
+    },
+  ];
+
+  return [...acmeAdapters, ...siamAdapters];
 }

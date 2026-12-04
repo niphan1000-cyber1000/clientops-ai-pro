@@ -8,10 +8,13 @@ import {
   Network,
   MessageSquareText,
   RefreshCw,
+  LogOut,
 } from 'lucide-react';
-import { clientOpsApi } from './services/apiClient';
+import { clientOpsApi, setInMemoryToken } from './services/apiClient';
 import type {
   AuditEvent,
+  AuthBootstrapStatus,
+  AuthSessionUser,
   AutomationExecutionLog,
   AutomationPlaybook,
   EndpointAsset,
@@ -22,8 +25,8 @@ import type {
   OsFamily,
   PatchItem,
   RoleDefinition,
-  UserRoleId,
 } from './types/clientops';
+import { AuthGateView } from './components/AuthGateView';
 import { ControlPlaneView } from './components/ControlPlaneView';
 import { EndpointsView } from './components/EndpointsView';
 import { CompliancePatchesView } from './components/CompliancePatchesView';
@@ -50,9 +53,10 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ 
 ];
 
 export default function App() {
+  const [authStatus, setAuthStatus] = useState<AuthBootstrapStatus | null>(null);
+  const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('control-plane');
-  const [activeRoleId, setActiveRoleId] = useState<UserRoleId>('sys_admin');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
@@ -74,7 +78,21 @@ export default function App() {
   const [aiInitialPrompt, setAiInitialPrompt] = useState('');
   const [aiIncidentId, setAiIncidentId] = useState<string | undefined>(undefined);
 
-  const loadAll = useCallback(async (role: UserRoleId) => {
+  const refreshAuthStatus = useCallback(async () => {
+    try {
+      const status = await clientOpsApi.getAuthStatus();
+      setAuthStatus(status);
+    } catch (err: any) {
+      setBannerError(err?.message || 'Unable to verify authentication configuration.');
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshAuthStatus();
+  }, [refreshAuthStatus]);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
     setBannerError(null);
     try {
       const [
@@ -86,13 +104,13 @@ export default function App() {
         automationData,
         governanceData,
       ] = await Promise.all([
-        clientOpsApi.getEstateSummary(role),
-        clientOpsApi.getAdapters(role),
-        clientOpsApi.getDevices(role),
-        clientOpsApi.getPatches(role),
-        clientOpsApi.getIncidents(role),
-        clientOpsApi.getAutomation(role),
-        clientOpsApi.getGovernance(role),
+        clientOpsApi.getEstateSummary(),
+        clientOpsApi.getAdapters(),
+        clientOpsApi.getDevices(),
+        clientOpsApi.getPatches(),
+        clientOpsApi.getIncidents(),
+        clientOpsApi.getAutomation(),
+        clientOpsApi.getGovernance(),
       ]);
 
       setEstate(estateData);
@@ -113,22 +131,61 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    loadAll(activeRoleId);
-  }, [activeRoleId, loadAll]);
+    if (sessionUser) {
+      loadAll();
+    }
+  }, [sessionUser, loadAll]);
 
   const showToast = (msg: string) => {
     setBannerNotice(msg);
     setTimeout(() => setBannerNotice(null), 4000);
   };
 
+  const handleSignOut = async () => {
+    await clientOpsApi.logout();
+    setInMemoryToken(null);
+    setSessionUser(null);
+    setEstate(null);
+    setAdapters([]);
+    setDevices([]);
+    setPatches([]);
+    setIncidents([]);
+    setPlaybooks([]);
+    setExecutionLogs([]);
+    setAuditLogs([]);
+    await refreshAuthStatus();
+  };
+
+  if (!authStatus) {
+    return (
+      <div className="min-h-screen ops-dot-canvas text-slate-100 flex items-center justify-center p-6">
+        <div className="text-xs font-mono text-slate-400">Initializing ClientOps Security Context...</div>
+      </div>
+    );
+  }
+
+  if (!sessionUser) {
+    return (
+      <AuthGateView
+        status={authStatus}
+        onBootstrap={clientOpsApi.bootstrapPasscode}
+        onLogin={clientOpsApi.login}
+        onAuthenticated={(user) => {
+          setSessionUser(user);
+          setActiveTab('control-plane');
+        }}
+      />
+    );
+  }
+
   const handleSyncAdapter = async (id: string) => {
     setBannerError(null);
     try {
-      const updated = await clientOpsApi.syncAdapter(activeRoleId, id);
+      const updated = await clientOpsApi.syncAdapter(id);
       setAdapters((prev) => prev.map((a) => (a.id === id ? updated : a)));
-      const gov = await clientOpsApi.getGovernance(activeRoleId);
+      const gov = await clientOpsApi.getGovernance();
       setAuditLogs(gov.auditLogs);
-      showToast(`${updated.name} adapter telemetry synced (${updated.latencyMs}ms).`);
+      showToast(`${updated.name} simulated poll completed (${updated.latencyMs}ms).`);
     } catch (err: any) {
       setBannerError(err?.message || 'Adapter sync denied.');
     }
@@ -137,11 +194,11 @@ export default function App() {
   const handleApprovePatch = async (id: string) => {
     setBannerError(null);
     try {
-      const updated = await clientOpsApi.approvePatch(activeRoleId, id);
+      const updated = await clientOpsApi.approvePatch(id);
       setPatches((prev) => prev.map((p) => (p.id === id ? updated : p)));
-      const gov = await clientOpsApi.getGovernance(activeRoleId);
+      const gov = await clientOpsApi.getGovernance();
       setAuditLogs(gov.auditLogs);
-      showToast(`Maintenance window scheduled for ${updated.cveOrKb}.`);
+      showToast(`Maintenance window scheduled for ${updated.cveOrKb} (DEMO).`);
     } catch (err: any) {
       setBannerError(err?.message || 'Patch approval denied.');
     }
@@ -150,17 +207,17 @@ export default function App() {
   const handleExportEvidence = async () => {
     setBannerError(null);
     try {
-      const bundle = await clientOpsApi.exportAuditBundle(activeRoleId);
+      const bundle = await clientOpsApi.exportAuditBundle();
       const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `clientops-audit-evidence-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `clientops-${sessionUser.tenantId}-demo-evidence-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      const gov = await clientOpsApi.getGovernance(activeRoleId);
+      const gov = await clientOpsApi.getGovernance();
       setAuditLogs(gov.auditLogs);
-      showToast('Audit evidence bundle exported.');
+      showToast('Tenant DEMO audit evidence bundle exported.');
     } catch (err: any) {
       setBannerError(err?.message || 'Export denied for active role.');
     }
@@ -174,9 +231,9 @@ export default function App() {
   }) => {
     setBannerError(null);
     try {
-      const created = await clientOpsApi.createIncident(activeRoleId, body);
+      const created = await clientOpsApi.createIncident(body);
       setIncidents((prev) => [created, ...prev]);
-      const gov = await clientOpsApi.getGovernance(activeRoleId);
+      const gov = await clientOpsApi.getGovernance();
       setAuditLogs(gov.auditLogs);
       showToast(`Incident ${created.id} created.`);
     } catch (err: any) {
@@ -187,9 +244,9 @@ export default function App() {
   const handleUpdateIncidentStatus = async (id: string, status: IncidentRecord['status']) => {
     setBannerError(null);
     try {
-      const updated = await clientOpsApi.updateIncidentStatus(activeRoleId, id, status);
+      const updated = await clientOpsApi.updateIncidentStatus(id, status);
       setIncidents((prev) => prev.map((inc) => (inc.id === id ? updated : inc)));
-      const gov = await clientOpsApi.getGovernance(activeRoleId);
+      const gov = await clientOpsApi.getGovernance();
       setAuditLogs(gov.auditLogs);
       showToast(`Incident ${id} transitioned to ${status}.`);
     } catch (err: any) {
@@ -200,12 +257,12 @@ export default function App() {
   const handleExecutePlaybook = async (id: string) => {
     setBannerError(null);
     try {
-      const res = await clientOpsApi.executePlaybook(activeRoleId, id);
+      const res = await clientOpsApi.executePlaybook(id);
       setPlaybooks((prev) => prev.map((p) => (p.id === id ? res.playbook : p)));
       setExecutionLogs((prev) => [res.logEntry, ...prev]);
-      const gov = await clientOpsApi.getGovernance(activeRoleId);
+      const gov = await clientOpsApi.getGovernance();
       setAuditLogs(gov.auditLogs);
-      showToast(`Executed ${res.playbook.name}.`);
+      showToast(`Simulated ${res.playbook.name} (${res.logEntry.jobId}).`);
     } catch (err: any) {
       setBannerError(err?.message || 'Playbook execution blocked by RBAC.');
     }
@@ -216,10 +273,9 @@ export default function App() {
 
   return (
     <div className="min-h-screen ops-dot-canvas text-slate-100 flex">
-      {/* Slim Vertical Left Navigation Rail matching reference screenshot */}
+      {/* Slim Vertical Left Navigation Rail */}
       <aside className="w-16 shrink-0 bg-[#0b0f17] border-r border-white/[0.06] flex flex-col items-center py-4 justify-between sticky top-0 h-screen z-30">
         <div className="flex flex-col items-center gap-6">
-          {/* 3x3 Matrix Brand Mark */}
           <button
             type="button"
             onClick={() => setActiveTab('control-plane')}
@@ -238,7 +294,6 @@ export default function App() {
             </span>
           </button>
 
-          {/* Primary Rail Icons */}
           <nav aria-label="Primary sections" className="flex flex-col items-center gap-2">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -276,7 +331,7 @@ export default function App() {
           type="button"
           title="Refresh Telemetry"
           aria-label="Refresh Telemetry"
-          onClick={() => loadAll(activeRoleId)}
+          onClick={loadAll}
           className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-400 hover:text-cyan-300 hover:bg-white/[0.04] transition-colors"
         >
           <RefreshCw className="w-4 h-4" />
@@ -293,7 +348,7 @@ export default function App() {
             </span>
             <span className="text-slate-600 hidden sm:inline" aria-hidden="true">/</span>
             <span className="text-xs text-slate-300 hidden sm:inline truncate">
-              {currentTabTitle}
+              {currentTabTitle} · {sessionUser.tenantName} · DEMO Mode
             </span>
           </div>
 
@@ -315,26 +370,20 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-3 shrink-0">
-            <select
-              aria-label="Active RBAC Persona"
-              value={activeRoleId}
-              onChange={(e) => setActiveRoleId(e.target.value as UserRoleId)}
-              className="bg-slate-900 border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-400"
+            <span className="text-xs font-mono text-slate-300 hidden md:inline whitespace-nowrap">
+              {sessionUser.roleName}
+            </span>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="px-3 py-1.5 text-xs font-medium bg-slate-900 hover:bg-slate-800 border border-white/[0.08] text-slate-200 rounded-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
-              {roles.length > 0 ? (
-                roles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))
-              ) : (
-                <option value="sys_admin">System Administrator</option>
-              )}
-            </select>
+              <LogOut className="w-3.5 h-3.5 text-cyan-400" />
+              Sign Out
+            </button>
           </div>
         </header>
 
-        {/* Workspace Banners */}
         {(bannerError || bannerNotice) && (
           <div className="px-6 pt-4">
             {bannerError && (
@@ -436,8 +485,8 @@ export default function App() {
               {activeTab === 'governance' && (
                 <GovernanceView
                   roles={roles}
-                  activeRoleId={activeRoleId}
-                  onChangeRole={setActiveRoleId}
+                  sessionUser={sessionUser}
+                  onSignOut={handleSignOut}
                   clusterNodes={clusterNodes}
                   auditLogs={auditLogs}
                 />
@@ -447,7 +496,6 @@ export default function App() {
         </main>
       </div>
 
-      {/* Floating Emerald AI Operations Assistant Button (matching screenshot bottom-right button) */}
       <button
         type="button"
         onClick={() => {
@@ -467,7 +515,7 @@ export default function App() {
         onClose={() => setAiOpen(false)}
         initialPrompt={aiInitialPrompt}
         initialIncidentId={aiIncidentId}
-        onAnalyze={(q, incId) => clientOpsApi.analyzeWithAi(activeRoleId, q, incId)}
+        onAnalyze={(q, incId) => clientOpsApi.analyzeWithAi(q, incId)}
         onJumpToPlaybook={() => setActiveTab('automation')}
       />
     </div>

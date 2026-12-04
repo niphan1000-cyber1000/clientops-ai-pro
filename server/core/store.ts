@@ -1,4 +1,5 @@
-import { createInitialAdapters } from '../adapters/registry.ts';
+import crypto from 'crypto';
+import { createSeededAdapters } from '../adapters/registry.ts';
 import type {
   AuditEvent,
   AutomationExecutionLog,
@@ -10,17 +11,33 @@ import type {
   IntegrationAdapter,
   PatchItem,
   RoleDefinition,
+  TenantDefinition,
   UserRoleId,
 } from '../../src/types/clientops.ts';
 
 class ClientOpsCoreStore {
-  public adapters: IntegrationAdapter[] = createInitialAdapters();
+  public readonly tenants: TenantDefinition[] = [
+    {
+      id: 'tenant-acme-global',
+      name: 'Acme Enterprise Global',
+      region: 'ap-southeast-1 · Hybrid',
+      tier: 'Enterprise Prototype',
+    },
+    {
+      id: 'tenant-siam-fin',
+      name: 'Siam Financial Group',
+      region: 'ap-southeast-1 · Regulated',
+      tier: 'Enterprise Prototype',
+    },
+  ];
 
-  public roles: RoleDefinition[] = [
+  private adapters: IntegrationAdapter[] = createSeededAdapters();
+
+  public readonly roles: RoleDefinition[] = [
     {
       id: 'sys_admin',
       name: 'System Administrator',
-      scope: 'Global Tenant · All Organizations',
+      scope: 'Tenant Admin · Full Control Plane',
       permissions: ['iam:manage', 'adapter:configure', 'automation:approve', 'incident:resolve', 'audit:export'],
       canApproveAutomation: true,
       canManagePolicies: true,
@@ -79,9 +96,11 @@ class ClientOpsCoreStore {
     },
   ];
 
-  public devices: EndpointAsset[] = [
+  private devices: EndpointAsset[] = [
     {
       id: 'DEV-1041',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       hostname: 'BKK-ENG-W11-041',
       serialNumber: 'PF4K9X2L',
       osFamily: 'Windows',
@@ -109,6 +128,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'DEV-1088',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       hostname: 'TYO-DEV-MBP-088',
       serialNumber: 'C02YM39KLVDL',
       osFamily: 'macOS',
@@ -136,6 +157,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'DEV-2019',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       hostname: 'SGP-K8S-LNX-201',
       serialNumber: 'VM-AWS-99812A',
       osFamily: 'Linux',
@@ -163,6 +186,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'DEV-2044',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       hostname: 'MAD-FIN-W11-204',
       serialNumber: '5CD3198MNP',
       osFamily: 'Windows',
@@ -190,6 +215,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'DEV-3007',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       hostname: 'BKK-EXEC-IPH-307',
       serialNumber: 'F2LX9810Q19P',
       osFamily: 'iOS',
@@ -217,6 +244,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'DEV-3112',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       hostname: 'BKK-FIELD-AND-112',
       serialNumber: 'R5CX419082K',
       osFamily: 'Android',
@@ -244,6 +273,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'DEV-4022',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       hostname: 'TYO-EDGE-RHEL-022',
       serialNumber: 'RHEL-HV-88201',
       osFamily: 'Linux',
@@ -271,6 +302,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'DEV-5015',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       hostname: 'AWS-APSE1-WIN-015',
       serialNumber: 'i-0a91f72b98e12',
       osFamily: 'Cloud VM',
@@ -298,6 +331,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'DEV-1190',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       hostname: 'BKK-DESIGN-MAC-190',
       serialNumber: 'C02ZN881MD6R',
       osFamily: 'macOS',
@@ -323,11 +358,72 @@ class ClientOpsCoreStore {
       predictiveRiskScore: 52,
       predictiveSignal: 'macOS 15.3.1 security upgrade deferred 14 days (SLA threshold: 15 days)',
     },
+    // Isolated Second Tenant Endpoints (Siam Financial Group)
+    {
+      id: 'SIAM-001',
+      tenantId: 'tenant-siam-fin',
+      dataMode: 'DEMO',
+      hostname: 'SFG-CORE-RHEL-001',
+      serialNumber: 'SFG-99401-LNX',
+      osFamily: 'Linux',
+      osVersion: 'RHEL 9.4',
+      architecture: 'x86_64',
+      assignedUser: 'Core Payments Team',
+      department: 'Payment Clearing',
+      locationTag: 'Server',
+      ownership: 'Cloud-Managed',
+      status: 'Online',
+      lastCheckIn: '1m ago',
+      cpuPct: 44,
+      ramPct: 58,
+      diskPct: 49,
+      edrStatus: 'Protected',
+      firewallEnabled: true,
+      diskEncrypted: true,
+      missingPatches: 0,
+      complianceState: 'Compliant',
+      warrantyExpires: '2028-01-15',
+      lifecycleStage: 'Active',
+      managedByAdapters: ['Crowdstrike', 'FleetDM Linux'],
+      predictiveRiskScore: 15,
+      predictiveSignal: null,
+    },
+    {
+      id: 'SIAM-002',
+      tenantId: 'tenant-siam-fin',
+      dataMode: 'DEMO',
+      hostname: 'SFG-TELLER-W11-014',
+      serialNumber: 'SFG-W11-7721A',
+      osFamily: 'Windows',
+      osVersion: 'Windows 11 Enterprise 24H2',
+      architecture: 'x64',
+      assignedUser: 'Kanya M.',
+      department: 'Branch Operations',
+      locationTag: 'End-User',
+      ownership: 'Corporate',
+      status: 'Degraded',
+      lastCheckIn: '6m ago',
+      cpuPct: 62,
+      ramPct: 79,
+      diskPct: 83,
+      edrStatus: 'Protected',
+      firewallEnabled: true,
+      diskEncrypted: true,
+      missingPatches: 2,
+      complianceState: 'Non-Compliant',
+      warrantyExpires: '2027-06-30',
+      lifecycleStage: 'Active',
+      managedByAdapters: ['Crowdstrike', 'Microsoft Intune'],
+      predictiveRiskScore: 63,
+      predictiveSignal: 'Pending cumulative update KB5053598 in branch cohort',
+    },
   ];
 
-  public patches: PatchItem[] = [
+  private patches: PatchItem[] = [
     {
       id: 'PAT-2026-01',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       cveOrKb: 'KB5053598',
       title: 'Windows 11 Cumulative Security Update (24H2 / 23H2)',
       osFamily: 'Windows',
@@ -341,6 +437,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'PAT-2026-02',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       cveOrKb: 'CVE-2026-21488',
       title: 'macOS Sequoia 15.3.1 Kernel & WebKit Security Patch',
       osFamily: 'macOS',
@@ -354,6 +452,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'PAT-2026-03',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       cveOrKb: 'USN-7142-1',
       title: 'Ubuntu 24.04 LTS OpenSSL & Linux Kernel 6.8 Hardening',
       osFamily: 'Linux',
@@ -367,6 +467,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'PAT-2026-04',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       cveOrKb: 'RHEL-SA-2026:9410',
       title: 'RHEL 9.5 systemd & glibc Memory Safety Update',
       osFamily: 'Linux',
@@ -380,6 +482,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'PAT-2026-05',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       cveOrKb: 'ASB-2026-11',
       title: 'Android Enterprise November 2026 Security Bulletin',
       osFamily: 'Android',
@@ -391,11 +495,28 @@ class ClientOpsCoreStore {
       maintenanceWindow: 'Auto Over-the-Air (Off-Shift)',
       approvalStatus: 'Completed',
     },
+    {
+      id: 'PAT-SFG-01',
+      tenantId: 'tenant-siam-fin',
+      dataMode: 'DEMO',
+      cveOrKb: 'KB5053598',
+      title: 'Windows 11 Branch Security Baseline Rollup',
+      osFamily: 'Windows',
+      severity: 'Critical',
+      affectedDevices: 910,
+      patchedDevices: 819,
+      compliancePct: 90.0,
+      releaseDate: '2026-11-12',
+      maintenanceWindow: 'Sun 01:00–03:00 ICT',
+      approvalStatus: 'Pending Approval',
+    },
   ];
 
-  public incidents: IncidentRecord[] = [
+  private incidents: IncidentRecord[] = [
     {
       id: 'INC-4821',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       title: 'ZScaler Client ZTNA Tunnel Flap on Hybrid Windows Endpoints',
       description:
         'Proactive telemetry detected 312 Windows endpoints experiencing repeating TLS handshake timeouts on ZScaler Client Connector v4.3.2 before user VPN tickets spiked.',
@@ -424,6 +545,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'INC-4819',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       title: 'RHEL 9 Edge Gateways Trending Toward Memory Exhaustion',
       description:
         'Predictive resource forecasting flagged systemd-journald buffer growth on 6 Linux edge nodes with projected OOM within 4 hours.',
@@ -451,6 +574,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'INC-4814',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'DEMO',
       title: 'macOS Sequoia FileVault Recovery Key Escrow Drift',
       description:
         'Jamf Pro compliance adapter identified 47 Apple Silicon MacBooks missing valid institutional recovery key escrow after OS upgrade.',
@@ -475,11 +600,37 @@ class ClientOpsCoreStore {
         { timestamp: '17:05 UTC', actor: 'Apple Platform Team', action: 'Triggered human-approved FileVault key rotation prompt' },
       ],
     },
+    {
+      id: 'INC-SFG-101',
+      tenantId: 'tenant-siam-fin',
+      dataMode: 'DEMO',
+      title: 'Branch Workstation Patch Compliance Lag (Siam Financial)',
+      description:
+        'Intune telemetry detected 91 branch workstations behind the KB5053598 compliance deadline.',
+      severity: 'High',
+      priority: 'P2',
+      status: 'Open',
+      sourceAdapter: 'Microsoft Intune',
+      osFamily: 'Windows',
+      affectedHostnames: ['SFG-TELLER-W11-014'],
+      affectedCount: 91,
+      assignee: 'Branch Infrastructure Ops',
+      slaRemainingMinutes: 160,
+      detectedMode: 'Compliance Drift',
+      repeatedCount30d: 1,
+      createdAt: '2026-12-03T17:20:00Z',
+      evidenceSignals: ['91 Windows workstations in branch OU pending maintenance window approval'],
+      timeline: [
+        { timestamp: '17:20 UTC', actor: 'Intune Adapter', action: 'Compliance drift alert generated for Siam Financial tenant' },
+      ],
+    },
   ];
 
-  public playbooks: AutomationPlaybook[] = [
+  private playbooks: AutomationPlaybook[] = [
     {
       id: 'PB-01',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'SIMULATED',
       name: 'Multi-OS Disk & Temp Cache Hygiene',
       category: 'Health Check',
       triggerType: 'Continuous',
@@ -491,10 +642,12 @@ class ClientOpsCoreStore {
       successRate: 94.2,
       totalExecutions: 1840,
       unresolvedDevices: 64,
-      description: 'Prevents disk-full patch failures on Windows, macOS, and Linux endpoints.',
+      description: 'Prevents disk-full patch failures on Windows, macOS, and Linux endpoints (R0 Simulated Execution).',
     },
     {
       id: 'PB-02',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'SIMULATED',
       name: 'ZScaler Root CA & Tunnel Re-Bind',
       category: 'Remediation',
       triggerType: 'Event-Driven',
@@ -510,6 +663,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'PB-03',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'SIMULATED',
       name: 'CrowdStrike & Defender Sensor Self-Heal',
       category: 'Compliance Enforcement',
       triggerType: 'Continuous',
@@ -525,6 +680,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'PB-04',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'SIMULATED',
       name: 'FileVault / BitLocker Recovery Escrow Sync',
       category: 'Compliance Enforcement',
       triggerType: 'One-Time',
@@ -540,6 +697,8 @@ class ClientOpsCoreStore {
     },
     {
       id: 'PB-05',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'SIMULATED',
       name: 'Linux systemd-journald Cap & Graceful Flush',
       category: 'Remediation',
       triggerType: 'Event-Driven',
@@ -553,45 +712,59 @@ class ClientOpsCoreStore {
       unresolvedDevices: 6,
       description: 'Applies SystemMaxUse=512M and vacuums stale binary journals on RHEL/Ubuntu nodes.',
     },
+    {
+      id: 'PB-SFG-01',
+      tenantId: 'tenant-siam-fin',
+      dataMode: 'SIMULATED',
+      name: 'Branch BitLocker Escrow Verification',
+      category: 'Compliance Enforcement',
+      triggerType: 'One-Time',
+      targetOs: ['Windows'],
+      requiresHumanApproval: true,
+      approvalState: 'Awaiting Approval',
+      rollbackStrategy: 'Read-only key escrow verification with Intune ACK',
+      lastRunAt: 'Pending',
+      successRate: 91.0,
+      totalExecutions: 44,
+      unresolvedDevices: 91,
+      description: 'Verifies BitLocker escrow across Siam Financial branch workstations.',
+    },
   ];
 
-  public executionLogs: AutomationExecutionLog[] = [
+  private executionLogs: AutomationExecutionLog[] = [
     {
-      id: 'EXE-904',
+      id: 'EXE-0904',
+      jobId: 'SIM-JOB-7F2A10',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'SIMULATED',
       playbookId: 'PB-04',
       playbookName: 'FileVault / BitLocker Recovery Escrow Sync',
-      initiatedBy: 'ClientOps Scheduled Policy',
-      approvedBy: 'Security Engineer (Niphan)',
+      initiatedBy: 'Scheduled Policy (Demo Seed)',
+      approvedBy: 'Security Engineer (Seed)',
       targetScope: '47 macOS endpoints (Jamf drift group)',
-      status: 'Succeeded',
+      status: 'SIMULATED',
+      executionNote: 'Prototype simulation record — no endpoint agent executed.',
       timestamp: '2026-12-03 18:12 UTC',
       affectedCount: 47,
     },
     {
-      id: 'EXE-903',
-      playbookId: 'PB-01',
-      playbookName: 'Multi-OS Disk & Temp Cache Hygiene',
-      initiatedBy: 'Continuous Health Monitor',
-      approvedBy: 'Auto-Safe Policy',
-      targetScope: 'End-User + Mac tag groups (>85% disk)',
-      status: 'Succeeded',
-      timestamp: '2026-12-03 19:50 UTC',
-      affectedCount: 138,
-    },
-    {
-      id: 'EXE-902',
+      id: 'EXE-0902',
+      jobId: 'SIM-JOB-4A19C2',
+      tenantId: 'tenant-acme-global',
+      dataMode: 'SIMULATED',
       playbookId: 'PB-02',
       playbookName: 'ZScaler Root CA & Tunnel Re-Bind',
-      initiatedBy: 'AI Operations Recommendation (INC-4821)',
+      initiatedBy: 'AI Advisory Proposal (INC-4821)',
       approvedBy: null,
       targetScope: '312 Windows endpoints (Spain & East Asia)',
       status: 'Awaiting Approval',
+      executionNote: 'Pending human engineer sign-off before Go Agent dispatch.',
       timestamp: '2026-12-03 19:48 UTC',
       affectedCount: 312,
     },
   ];
 
-  public clusterNodes: HybridClusterNode[] = [
+  public readonly clusterNodes: HybridClusterNode[] = [
     {
       id: 'node-core-apse1',
       serviceName: 'core-inventory-service',
@@ -602,6 +775,7 @@ class ClientOpsCoreStore {
       cpuLoadPct: 36,
       queueLag: 0,
       state: 'Active',
+      dataMode: 'DEMO',
     },
     {
       id: 'node-adapter-ea',
@@ -613,6 +787,7 @@ class ClientOpsCoreStore {
       cpuLoadPct: 49,
       queueLag: 12,
       state: 'Active',
+      dataMode: 'DEMO',
     },
     {
       id: 'node-event-gke',
@@ -624,6 +799,7 @@ class ClientOpsCoreStore {
       cpuLoadPct: 42,
       queueLag: 3,
       state: 'Active',
+      dataMode: 'DEMO',
     },
     {
       id: 'node-edge-bkk',
@@ -635,44 +811,118 @@ class ClientOpsCoreStore {
       cpuLoadPct: 28,
       queueLag: 0,
       state: 'Standby',
+      dataMode: 'DEMO',
     },
   ];
 
-  public auditLogs: AuditEvent[] = [
+  private auditLogs: AuditEvent[] = [
     {
-      id: 'AUD-7712',
-      timestamp: '2026-12-03 19:48:11 UTC',
-      actor: 'niphan1000@gmail.com',
-      role: 'System Administrator',
-      action: 'SSO Login Verified (OIDC / Entra ID)',
-      targetResource: 'ClientOps Control Plane',
-      outcome: 'Verified',
-      sourceIp: '203.154.88.14',
-    },
-    {
-      id: 'AUD-7711',
+      id: 'AUD-SEED-001',
+      tenantId: 'tenant-acme-global',
       timestamp: '2026-12-03 19:43:05 UTC',
-      actor: 'ai-ops-assistant',
+      actor: 'ai-ops-advisory@system.local',
+      actorUserId: 'svc-ai-advisory',
       role: 'AI Advisory Service (Non-Privileged)',
       action: 'Queued Remediation Proposal PB-02 (Human Approval Required)',
       targetResource: 'INC-4821',
       outcome: 'Allowed',
-      sourceIp: '10.24.8.19',
+      sourceIp: '127.0.0.1',
     },
     {
-      id: 'AUD-7710',
-      timestamp: '2026-12-03 18:12:40 UTC',
-      actor: 'secops-lead@enterprise.io',
+      id: 'AUD-SEED-002',
+      tenantId: 'tenant-siam-fin',
+      timestamp: '2026-12-03 17:20:00 UTC',
+      actor: 'sec-lead@siamfin.example',
+      actorUserId: 'usr-sfg-sec01',
       role: 'Security Engineer',
-      action: 'Approved Playbook Execution PB-04',
-      targetResource: 'Jamf Drift Group (47 macOS)',
-      outcome: 'Allowed',
-      sourceIp: '10.18.4.52',
+      action: 'Verified Branch Compliance Baseline',
+      targetResource: 'Siam Financial Tenant',
+      outcome: 'Verified',
+      sourceIp: '10.42.0.15',
     },
   ];
 
-  public getEstateSummary(): EstateSummary {
+  public getTenant(tenantId: string): TenantDefinition | null {
+    return this.tenants.find((t) => t.id === tenantId) ?? null;
+  }
+
+  public getRole(roleId: UserRoleId): RoleDefinition {
+    return this.roles.find((r) => r.id === roleId) ?? this.roles[0];
+  }
+
+  public getEstateSummaryForTenant(tenantId: string): EstateSummary {
+    const tenant = this.getTenant(tenantId) ?? this.tenants[0];
+    const tenantDevices = this.getDevicesForTenant(tenantId);
+
+    if (tenantId === 'tenant-siam-fin') {
+      return {
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        dataMode: 'DEMO',
+        seededSampleDevices: tenantDevices.length,
+        totalDevices: 1230,
+        growthDelta: 48,
+        reportingRatePct: 98.1,
+        inventoryCoveragePct: 99.0,
+        patchCompliancePct: 90.0,
+        securityPolicyCompliancePct: 87.5,
+        mttdMinutes: 3.4,
+        mttrMinutes: 21.0,
+        incidentRecurrencePct: 4.1,
+        automationSuccessPct: 91.0,
+        actionsContinuous: {
+          totalJobs: 2,
+          unresolvedDevices: 91,
+          successRate: 91.0,
+        },
+        actionsOneTime: {
+          totalJobs: 1,
+          dueSoon: 1,
+          progress: 64.0,
+        },
+        osBreakdown: [
+          { os: 'Windows', count: 680, healthyPct: 79 },
+          { os: 'Linux', count: 320, healthyPct: 86 },
+          { os: 'macOS', count: 80, healthyPct: 88 },
+          { os: 'iOS', count: 90, healthyPct: 92 },
+          { os: 'Android', count: 40, healthyPct: 85 },
+          { os: 'Cloud VM', count: 20, healthyPct: 95 },
+        ],
+        tagCoverage: [
+          { id: 'end-user', label: 'End-User', count: 680, healthPct: 79, accentColor: '#22d3ee', bgTint: 'rgba(34, 211, 238, 0.14)', osMix: 'Branch Windows' },
+          { id: 'mac', label: 'Mac', count: 80, healthPct: 88, accentColor: '#3b82f6', bgTint: 'rgba(59, 130, 246, 0.15)', osMix: 'Exec macOS' },
+          { id: 'japan', label: 'Japan', count: 0, healthPct: 100, accentColor: '#ef4444', bgTint: 'rgba(239, 68, 68, 0.08)', osMix: 'N/A' },
+          { id: 'server', label: 'Server', count: 340, healthPct: 89, accentColor: '#10b981', bgTint: 'rgba(16, 185, 129, 0.15)', osMix: 'Core RHEL' },
+          { id: 'spain', label: 'Spain', count: 0, healthPct: 100, accentColor: '#f59e0b', bgTint: 'rgba(245, 158, 11, 0.08)', osMix: 'N/A' },
+          { id: 'byod', label: 'BYOD', count: 130, healthPct: 90, accentColor: '#a855f7', bgTint: 'rgba(168, 85, 247, 0.14)', osMix: 'Mobile Corporate' },
+        ],
+        healthSeriesByRange: {
+          '7D': [
+            { dateLabel: 'Apr 1', windows: 75, macos: 84, linux: 82, mobile: 88, cloud: 92 },
+            { dateLabel: 'Apr 4', windows: 77, macos: 86, linux: 85, mobile: 89, cloud: 94 },
+            { dateLabel: 'Apr 8', windows: 79, macos: 88, linux: 86, mobile: 90, cloud: 95 },
+          ],
+          '1M': [
+            { dateLabel: 'Wk 1', windows: 72, macos: 80, linux: 81, mobile: 85, cloud: 90 },
+            { dateLabel: 'Wk 4', windows: 79, macos: 88, linux: 86, mobile: 90, cloud: 95 },
+          ],
+          '3M': [
+            { dateLabel: 'Jan', windows: 70, macos: 78, linux: 79, mobile: 83, cloud: 88 },
+            { dateLabel: 'Mar', windows: 79, macos: 88, linux: 86, mobile: 90, cloud: 95 },
+          ],
+          '1Y': [
+            { dateLabel: 'Q1', windows: 68, macos: 76, linux: 76, mobile: 80, cloud: 86 },
+            { dateLabel: 'Q4', windows: 79, macos: 88, linux: 86, mobile: 90, cloud: 95 },
+          ],
+        },
+      };
+    }
+
     return {
+      tenantId: tenant.id,
+      tenantName: tenant.name,
+      dataMode: 'DEMO',
+      seededSampleDevices: tenantDevices.length,
       totalDevices: 7870,
       growthDelta: 416,
       reportingRatePct: 96.4,
@@ -741,18 +991,66 @@ class ClientOpsCoreStore {
     };
   }
 
+  public getAdaptersForTenant(tenantId: string): IntegrationAdapter[] {
+    return this.adapters.filter((a) => a.tenantId === tenantId);
+  }
+
+  public findAdapterForTenant(tenantId: string, adapterId: string): IntegrationAdapter | undefined {
+    return this.adapters.find((a) => a.tenantId === tenantId && a.id === adapterId);
+  }
+
+  public getDevicesForTenant(tenantId: string): EndpointAsset[] {
+    return this.devices.filter((d) => d.tenantId === tenantId);
+  }
+
+  public getPatchesForTenant(tenantId: string): PatchItem[] {
+    return this.patches.filter((p) => p.tenantId === tenantId);
+  }
+
+  public findPatchForTenant(tenantId: string, patchId: string): PatchItem | undefined {
+    return this.patches.find((p) => p.tenantId === tenantId && p.id === patchId);
+  }
+
+  public getIncidentsForTenant(tenantId: string): IncidentRecord[] {
+    return this.incidents.filter((i) => i.tenantId === tenantId);
+  }
+
+  public findIncidentForTenant(tenantId: string, incidentId: string): IncidentRecord | undefined {
+    return this.incidents.find((i) => i.tenantId === tenantId && i.id === incidentId);
+  }
+
+  public addIncident(incident: IncidentRecord): void {
+    this.incidents.unshift(incident);
+  }
+
+  public getPlaybooksForTenant(tenantId: string): AutomationPlaybook[] {
+    return this.playbooks.filter((p) => p.tenantId === tenantId);
+  }
+
+  public findPlaybookForTenant(tenantId: string, playbookId: string): AutomationPlaybook | undefined {
+    return this.playbooks.find((p) => p.tenantId === tenantId && p.id === playbookId);
+  }
+
+  public getExecutionLogsForTenant(tenantId: string): AutomationExecutionLog[] {
+    return this.executionLogs.filter((l) => l.tenantId === tenantId);
+  }
+
+  public addExecutionLog(log: AutomationExecutionLog): void {
+    this.executionLogs.unshift(log);
+  }
+
+  public getAuditLogsForTenant(tenantId: string): AuditEvent[] {
+    return this.auditLogs.filter((e) => e.tenantId === tenantId);
+  }
+
   public addAuditEvent(entry: Omit<AuditEvent, 'id' | 'timestamp'>): AuditEvent {
     const item: AuditEvent = {
-      id: `AUD-${Math.floor(7713 + Math.random() * 2000)}`,
+      id: `AUD-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
       timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
       ...entry,
     };
     this.auditLogs.unshift(item);
     return item;
-  }
-
-  public getRole(roleId: UserRoleId): RoleDefinition {
-    return this.roles.find((r) => r.id === roleId) ?? this.roles[0];
   }
 }
 
